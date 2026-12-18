@@ -343,6 +343,8 @@ type releaseItems struct {
 	metav1.TypeMeta
 	Metadata metav1.ListMeta `json:"metadata"`
 	Items    []releaseItem   `json:"items"`
+	// Partial: only the namespaces the caller may read are here.
+	Partial bool `json:"partial,omitempty"`
 }
 
 func releaseList(l []releases.Summary) releaseItems {
@@ -358,6 +360,15 @@ func (a *API) releases(r *http.Request, info *request.RequestInfo, u user.Info) 
 	q := r.URL.Query()
 	switch info.Verb {
 	case "list":
+		if ns == "" {
+			l, partial, err := a.Releases.ListAllowed(r.Context(), u)
+			if err != nil {
+				return nil, err
+			}
+			out := releaseList(l)
+			out.Partial = partial
+			return out, nil
+		}
 		l, err := a.Releases.List(u, ns)
 		if err != nil {
 			return nil, err

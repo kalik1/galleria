@@ -49,17 +49,21 @@ export default function InstalledView({ a, b, c }: ViewProps) {
       </Page>
     );
   }
-  return <List items={inst.items} loaded={inst.loaded} errors={inst.errors} />;
+  return (
+    <List items={inst.items} loaded={inst.loaded} errors={inst.errors} partial={inst.partial} />
+  );
 }
 
 function List({
   items,
   loaded,
   errors,
+  partial,
 }: {
   items: Installed[];
   loaded: boolean;
   errors: string[];
+  partial?: boolean;
 }) {
   const t = useTokens();
   const nav = useNav();
@@ -131,6 +135,11 @@ function List({
           {e}
         </Notice>
       ))}
+      {partial && (
+        <Box sx={{ fontSize: t.type.small, color: t.muted }}>
+          What Helm installed is listed only for the namespaces you may read.
+        </Box>
+      )}
       {items.length > 0 && (
         <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
           <Box

@@ -451,6 +451,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
   return (
     <Panel
       title="Settings"
+      stickyFooter={dirty}
       footer={
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <Action
@@ -459,13 +460,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
             disabled={!dirty || busy}
             reason={reason ?? (parseValues(values).error ? 'The values are not valid YAML' : null)}
           >
-            {busy
-              ? 'Saving…'
-              : i.engine === 'helm'
-              ? v !== i.version
-                ? `Update to ${v}`
-                : 'Apply'
-              : 'Review the change'}
+            {busy ? 'Working it out…' : 'Review the change'}
           </Action>
           {dirty && !busy && (
             <Action

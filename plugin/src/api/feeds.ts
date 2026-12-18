@@ -21,6 +21,8 @@ export interface Feed<T = Obj> {
   absent: boolean;
   forbidden: boolean;
   error: string | null;
+  /** Only what the user may read is here. */
+  partial?: boolean;
   at: number;
 }
 
@@ -201,8 +203,9 @@ function emit() {
   listeners.forEach(l => l());
 }
 
-async function listAll(def: Def): Promise<any[]> {
+async function listAll(def: Def): Promise<{ items: any[]; partial: boolean }> {
   const out: any[] = [];
+  let partial = false;
   let cont: string | undefined;
   do {
     const r: any = await kget(def.path, {
@@ -213,8 +216,9 @@ async function listAll(def: Def): Promise<any[]> {
     for (const o of r.items ?? [])
       out.push(def.kind ? { apiVersion: def.apiVersion, kind: def.kind, ...o } : o);
     cont = r.metadata?.continue || undefined;
+    partial = partial || r.partial === true;
   } while (cont);
-  return out;
+  return { items: out, partial };
 }
 
 async function load(cluster: string, id: FeedId): Promise<void> {
@@ -232,7 +236,7 @@ async function load(cluster: string, id: FeedId): Promise<void> {
     const served = def.group ? await apiGroupServed(def.group) : true;
     if (served === false) s.feed = { ...EMPTY, loaded: true, absent: true, at: Date.now() };
     else {
-      const items = await listAll(def);
+      const { items, partial } = await listAll(def);
       if (currentCluster() === cluster)
         s.feed = {
           items,
@@ -240,6 +244,7 @@ async function load(cluster: string, id: FeedId): Promise<void> {
           absent: false,
           forbidden: false,
           error: null,
+          partial,
           at: Date.now(),
         };
     }

@@ -32,6 +32,8 @@ export interface StoreItem {
   security?: Record<string, number>;
   updated?: number;
   chart?: ChartRef;
+  /** How far its authors say an operator goes: 1 installs, 5 runs on its own. */
+  maturity?: number;
 }
 
 export const titleOf = (name: string) =>
@@ -94,6 +96,50 @@ export function fromHubEntry(e: HubEntry, sourceTitle: string): StoreItem {
   };
 }
 
+const LEVELS = [
+  'basic install',
+  'seamless upgrades',
+  'full lifecycle',
+  'deep insights',
+  'auto pilot',
+];
+const maturity = (capability?: string) => LEVELS.indexOf((capability ?? '').toLowerCase()) + 1;
+
+/** Operators most people have a use for: the front page starts with these, where a catalog has them. */
+const WELL_KNOWN = [
+  'cloudnative-pg',
+  'strimzi-kafka-operator',
+  'prometheus',
+  'grafana-operator',
+  'keycloak-operator',
+  'elastic-cloud-eck',
+  'mariadb-operator',
+  'redis-operator',
+  'mongodb-operator',
+  'rabbitmq-cluster-operator',
+  'cert-manager',
+  'external-secrets-operator',
+  'opentelemetry-operator',
+  'minio-operator',
+];
+
+/** The operators of the front page, the same at every visit. */
+export function frontOperators(list: StoreItem[], n: number): StoreItem[] {
+  const known = (o: StoreItem) => {
+    const i = WELL_KNOWN.indexOf(o.name);
+    return i < 0 ? WELL_KNOWN.length : i;
+  };
+  return list
+    .filter(o => !o.deprecated && o.description)
+    .sort(
+      (a, b) =>
+        known(a) - known(b) ||
+        (b.maturity ?? 0) - (a.maturity ?? 0) ||
+        a.title.localeCompare(b.title)
+    )
+    .slice(0, n);
+}
+
 export function fromOperator(p: OperatorPackage, iconPath: string): StoreItem {
   const ch = p.channels.find(c => c.name === p.defaultChannel);
   return {
@@ -108,6 +154,7 @@ export function fromOperator(p: OperatorPackage, iconPath: string): StoreItem {
     from: p.catalogName,
     deprecated: !!p.deprecated || /^\[?deprecated\b/i.test(p.title),
     categories: p.categories,
+    maturity: maturity(p.capability),
   };
 }
 

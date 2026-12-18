@@ -162,7 +162,7 @@ export function commentsOf(text: string): Record<string, string> {
     stack.push({ indent, key: (m[1] ?? m[2] ?? m[3]).trim() });
     const path = stack.map(s => s.key).join('.');
     const rest = m[4] ?? '';
-    const tail = /(?:^|\s)#\s*(?:--\s*)?(.+)$/.exec(rest);
+    const tail = /(?:^|\s)#(?!\s*@)\s*(?:--\s*)?(.+)$/.exec(rest);
     const words = block
       .filter(b => !/^[\w.-]+:(\s|$)|^- |^[{[]/.test(b))
       .join(' ')

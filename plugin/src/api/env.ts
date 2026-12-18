@@ -19,7 +19,7 @@ export interface ArgoEnv {
   served: boolean | null;
   namespace: string;
   version?: string;
-  /** False only once its controller was looked for and is not ready. */
+  /** False only once its controller was looked for and is not ready: who may not look is told nothing. */
   running: boolean;
   /** Its own web page, when it has one. */
   url?: string;
@@ -40,6 +40,7 @@ export function useArgo(): ArgoEnv {
   const sets = useFeed('statefulSets', served !== true);
   const deps = useFeed('deployments', served !== true);
   const ings = useFeed('ingresses', served !== true);
+  const apps = useFeed('applications', served !== true);
   const [settings] = useSettings();
   const chosen = settings.argoNamespaces[currentCluster()];
   return React.useMemo(() => {
@@ -49,7 +50,8 @@ export function useArgo(): ArgoEnv {
     const ctl = [...sets.items, ...deps.items].find(
       o => isCtl(o) && (!chosen || o.metadata.namespace === chosen)
     );
-    const ns = chosen || ctl?.metadata.namespace || 'argocd';
+    const ns = chosen || ctl?.metadata.namespace || apps.items[0]?.metadata.namespace || 'argocd';
+    const blind = sets.forbidden || deps.forbidden || !(sets.loaded && deps.loaded);
     const image: string = ctl?.spec?.template?.spec?.containers?.[0]?.image ?? '';
     const ing = ings.items.filter(
       i =>
@@ -61,10 +63,21 @@ export function useArgo(): ArgoEnv {
       served,
       namespace: ns,
       version: /:(v?[\d.]+)/.exec(image)?.[1],
-      running: !(sets.loaded && deps.loaded) || (!!ctl && (ctl.status?.readyReplicas ?? 0) > 0),
+      running: (!ctl && blind) || (!!ctl && (ctl.status?.readyReplicas ?? 0) > 0),
       url: ingressUrls(ing)[0],
     };
-  }, [served, sets.items, deps.items, sets.loaded, deps.loaded, ings.items, chosen]);
+  }, [
+    served,
+    sets.items,
+    deps.items,
+    sets.loaded,
+    deps.loaded,
+    sets.forbidden,
+    deps.forbidden,
+    ings.items,
+    apps.items,
+    chosen,
+  ]);
 }
 
 export const useOlm = () => useApiGroupServed(G.olm);
@@ -100,7 +113,12 @@ export function useGitTargets(): Feed<GitTarget> {
 }
 
 /** Every application of the cluster. `loaded` once each engine that is there has answered. */
-export function useInstalled(): { items: Installed[]; loaded: boolean; errors: string[] } {
+export function useInstalled(): {
+  items: Installed[];
+  loaded: boolean;
+  errors: string[];
+  partial: boolean;
+} {
   const applications = useFeed('applications');
   const releases = useFeed<Release>('releases');
   const subscriptions = useFeed('subscriptions');
@@ -144,5 +162,6 @@ export function useInstalled(): { items: Installed[]; loaded: boolean; errors: s
     items,
     loaded: main.every(f => f.loaded),
     errors: main.filter(f => f.error && !f.absent).map(f => f.error as string),
+    partial: !!releases.partial,
   };
 }

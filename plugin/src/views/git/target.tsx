@@ -124,7 +124,9 @@ export function TargetPage({ target }: { target: GitTarget }) {
     });
   const web = forgeUrl(target);
   const verdict = tree.error
-    ? 'The repository does not answer'
+    ? /^(Your user may not|Not allowed)/.test(String(tree.error))
+      ? 'You may not read this repository'
+      : 'The repository does not answer'
     : !tree.data
     ? 'Reading the repository'
     : !rows.length

@@ -127,6 +127,12 @@ export function actorNote(
 
 const HIDDEN = '(hidden: Galleria never shows secret values)';
 
+/** What a credentials Secret holds besides the credentials: an address without a password in it, a name, a kind. */
+const plain = (k: string, v: unknown) =>
+  ['type', 'name', 'url', 'enableOCI', 'project'].includes(k) &&
+  typeof v === 'string' &&
+  !/\/\/[^/]*@/.test(v);
+
 function redacted(o: Obj | null | undefined, paths: string[]): Obj | null | undefined {
   if (!o || !paths.length) return o;
   const c = JSON.parse(JSON.stringify(o));
@@ -136,8 +142,9 @@ function redacted(o: Obj | null | undefined, paths: string[]): Obj | null | unde
     for (const k of keys.slice(0, -1)) node = node?.[k];
     const last = keys[keys.length - 1];
     const v = node?.[last];
-    if (v && typeof v === 'object') for (const k of Object.keys(v)) v[k] = HIDDEN;
-    else if (v !== undefined) node[last] = HIDDEN;
+    if (v && typeof v === 'object') {
+      for (const k of Object.keys(v)) if (!plain(k, v[k])) v[k] = HIDDEN;
+    } else if (v !== undefined) node[last] = HIDDEN;
   }
   return c;
 }

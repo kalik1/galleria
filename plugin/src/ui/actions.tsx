@@ -5,7 +5,7 @@
  */
 
 import { applyChange, pathOf } from '../api/apply';
-import { kget, kmerge, objPath } from '../api/client';
+import { errorText, kget, kmerge, objPath } from '../api/client';
 import { feedNow } from '../api/feeds';
 import { getRelease, rollbackRelease, uninstallRelease, upgradeRelease } from '../api/hub';
 import { wrote } from '../api/refresh';
@@ -33,6 +33,7 @@ import { dumpValues } from '../model/values';
 import { previewChange } from './ChangeDialog';
 import { CommitOptions, previewCommit } from './CommitDialog';
 import { confirm } from './dialogs';
+import { reviewRelease } from './HelmReview';
 
 const ARGO = `${G.argo}/v1alpha1`;
 const appPath = (a: Obj) => objPath(ARGO, 'applications', a.metadata.name, a.metadata.namespace);
@@ -89,6 +90,18 @@ export async function changeApplication(
     const chart: ChartRef | undefined = i.chart?.repoURL
       ? { ...i.chart, version: change.version ?? i.version }
       : undefined;
+    const next = { name: rel.name, namespace: rel.namespace, chart, values: change.values };
+    const [now, dry] = await Promise.all([
+      getRelease(rel.namespace, rel.name),
+      upgradeRelease({ ...next, dryRun: true }),
+    ]);
+    const ok = await reviewRelease(
+      title,
+      now.manifest,
+      dry.manifest,
+      change.version && change.version !== i.version ? 'Update' : 'Apply'
+    );
+    if (!ok) return false;
     await runTask(
       {
         title,
@@ -98,13 +111,7 @@ export async function changeApplication(
         timeoutMs: 20 * 60_000,
       },
       () =>
-        upgradeRelease({
-          name: rel.name,
-          namespace: rel.namespace,
-          chart,
-          values: change.values,
-          description: title,
-        }).then(r => {
+        upgradeRelease({ ...next, description: title }).then(r => {
           wrote('Release');
           return r;
         }),
@@ -366,14 +373,27 @@ async function removeOperator(
 }
 
 export async function rollback(i: Installed, revision: number): Promise<boolean> {
-  const r = await confirm({
-    title: `Take ${i.title} back to revision ${revision}`,
-    confirm: 'Roll back',
-    consequences: [
-      'Helm applies the chart and the values of that revision again, as a new revision.',
-      'Data written meanwhile stays as it is: an older version may not read it.',
-    ],
-  });
+  let now, then;
+  try {
+    [now, then] = await Promise.all([
+      getRelease(i.namespace, i.name),
+      getRelease(i.namespace, i.name, revision),
+    ]);
+  } catch (e) {
+    await confirm({
+      title: `Revision ${revision} cannot be read`,
+      infoOnly: true,
+      consequences: [errorText(e)],
+    });
+    return false;
+  }
+  const r = await reviewRelease(
+    `Take ${i.title} back to revision ${revision}`,
+    now.manifest,
+    then.manifest,
+    'Roll back',
+    'Helm applies the chart and the values of that revision again, as a new revision. Data written meanwhile stays as it is: an older version may not read it.'
+  );
   if (!r) return false;
   await runTask(
     {

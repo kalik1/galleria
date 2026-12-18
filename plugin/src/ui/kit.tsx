@@ -121,6 +121,7 @@ export function Panel({
   dense,
   sx,
   footer,
+  stickyFooter,
   id,
 }: {
   title?: React.ReactNode;
@@ -130,6 +131,8 @@ export function Panel({
   dense?: boolean;
   sx?: BoxProps['sx'];
   footer?: React.ReactNode;
+  /** Its buttons stay in sight while a long panel scrolls. */
+  stickyFooter?: boolean;
   id?: string;
 }) {
   const t = useTokens();
@@ -171,7 +174,20 @@ export function Panel({
         </Box>
       )}
       <Box sx={{ p: dense ? 0 : 2, flex: 1, minWidth: 0 }}>{children}</Box>
-      {footer && <Box sx={{ px: 2, py: 1, borderTop: `1px solid ${t.rule}` }}>{footer}</Box>}
+      {footer && (
+        <Box
+          sx={{
+            px: 2,
+            py: 1,
+            borderTop: `1px solid ${t.rule}`,
+            ...(stickyFooter
+              ? { position: 'sticky', bottom: 0, background: t.surface, zIndex: 2 }
+              : {}),
+          }}
+        >
+          {footer}
+        </Box>
+      )}
     </Box>
   );
 }

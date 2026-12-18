@@ -15,7 +15,14 @@ import { hubEntries, useHub } from '../api/hub';
 import { sameChart } from '../model/chartRef';
 import { Installed } from '../model/installed';
 import { packageIconPath, packageOf } from '../model/olm';
-import { fromArtifactHub, fromHubEntry, fromOperator, score, StoreItem } from '../model/packages';
+import {
+  fromArtifactHub,
+  fromHubEntry,
+  fromOperator,
+  frontOperators,
+  score,
+  StoreItem,
+} from '../model/packages';
 import { hrefFor, useNav, ViewProps } from '../shell/nav';
 import { Action, Band, Empty, LinkAction, Notice, Page, RLink, SectionTitle } from '../ui/kit';
 import { CardGrid, Failed, Loading, Pill, StoreCard } from '../ui/parts';
@@ -289,11 +296,7 @@ function Shelves({ local, installed }: { local: Local; installed: Installed[] })
     for (const c of local.charts) m.set(c.from, [...(m.get(c.from) ?? []), c]);
     return [...m.entries()];
   }, [local.charts]);
-  // Operators their authors call mature, first.
-  const operators = React.useMemo(
-    () => local.operators.filter(o => !o.deprecated && o.description).slice(0, 8),
-    [local.operators]
-  );
+  const operators = React.useMemo(() => frontOperators(local.operators, 8), [local.operators]);
   const bare = hub.status === 'absent' && argo.served === false;
   return (
     <>

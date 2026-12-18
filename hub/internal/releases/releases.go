@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"helm.sh/helm/v3/pkg/action"
@@ -17,10 +19,12 @@ import (
 	"helm.sh/helm/v3/pkg/storage/driver"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
@@ -34,6 +38,8 @@ var Resource = schema.GroupResource{Group: "hub.galleria.magesgate.com", Resourc
 // Engine runs Helm.
 type Engine struct {
 	Config *rest.Config
+	// denied remembers until when a user is not asked about a namespace again.
+	denied sync.Map
 }
 
 // As returns a REST config that acts as u.
@@ -130,13 +136,84 @@ func (e *Engine) List(u user.Info, namespace string) ([]Summary, error) {
 	for _, r := range rs {
 		out = append(out, summary(r))
 	}
+	byName(out)
+	return out, nil
+}
+
+// maxNamespaces is how many namespaces ListAllowed looks in, one by one.
+const maxNamespaces = 200
+
+// ListAllowed lists the releases of every namespace. A user who may not read
+// them all gets those of the namespaces they may read, and partial is true.
+func (e *Engine) ListAllowed(ctx context.Context, u user.Info) (out []Summary, partial bool, err error) {
+	out, err = e.List(u, "")
+	if err == nil || !apierrors.IsForbidden(cause(err)) {
+		return out, false, err
+	}
+	c, cerr := As(e.Config, u)
+	if cerr != nil {
+		return nil, false, cerr
+	}
+	cs, cerr := kubernetes.NewForConfig(c)
+	if cerr != nil {
+		return nil, false, cerr
+	}
+	nss, cerr := cs.CoreV1().Namespaces().List(ctx, metav1.ListOptions{Limit: maxNamespaces})
+	if cerr != nil {
+		return nil, false, err
+	}
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	slots := make(chan struct{}, 8)
+	out = []Summary{}
+	who := u.GetName() + "\x00" + strings.Join(u.GetGroups(), "\x00") + "\x00"
+	for _, n := range nss.Items {
+		if t, ok := e.denied.Load(who + n.Name); ok {
+			if time.Now().Before(t.(time.Time)) {
+				continue
+			}
+			e.denied.Delete(who + n.Name)
+		}
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(ns string) {
+			defer func() { <-slots; wg.Done() }()
+			l, err := e.List(u, ns)
+			if err != nil {
+				// Not a namespace of theirs: the list is polled, so ask again in a minute.
+				e.denied.Store(who+ns, time.Now().Add(time.Minute))
+				return
+			}
+			mu.Lock()
+			out = append(out, l...)
+			mu.Unlock()
+		}(n.Name)
+	}
+	wg.Wait()
+	byName(out)
+	return out, true, nil
+}
+
+// cause unwraps to the API server's own answer: Helm wraps it with words.
+func cause(err error) error {
+	var s apierrors.APIStatus
+	if errors.As(err, &s) {
+		if e, ok := s.(error); ok {
+			return e
+		}
+	}
+	return err
+}
+
+func byName(out []Summary) {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Namespace != out[j].Namespace {
 			return out[i].Namespace < out[j].Namespace
 		}
 		return out[i].Name < out[j].Name
 	})
-	return out, nil
 }
 
 // Get reads a release; revision 0 is the newest.

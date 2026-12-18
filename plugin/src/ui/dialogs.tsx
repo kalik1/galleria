@@ -59,6 +59,8 @@ export function DialogHost() {
 export const INFO_CLOSE = 'Close';
 
 interface ConfirmCommon {
+  /** Room for a comparison. */
+  wide?: boolean;
   title: string;
   body?: React.ReactNode;
   danger?: boolean;
@@ -163,7 +165,7 @@ function ConfirmDialog({
     <Dialog
       open
       onClose={() => onClose(null)}
-      maxWidth="sm"
+      maxWidth={o.wide ? 'md' : 'sm'}
       fullWidth
       aria-labelledby="galleria-confirm-title"
     >

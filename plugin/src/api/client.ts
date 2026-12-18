@@ -137,11 +137,23 @@ export function objPath(
 }
 
 /** A readable message from an API error ("Forbidden - …" → the part after the dash). */
+/** Kubernetes' refusal as a sentence: the long form names the account and the group, which the reader knows or cannot use. */
+export function refusal(detail: string): string {
+  const m =
+    /cannot (\w+) resource "([^"]+)" in API group "[^"]*"(?: in the namespace "([^"]+)")?/.exec(
+      detail
+    );
+  if (!m) return `Not allowed: ${detail}`;
+  return `Your user may not ${m[1]} ${m[2].replace('/', ' ')} ${
+    m[3] ? `in ${m[3]}` : 'in the whole cluster'
+  }.`;
+}
+
 export function errorText(err: unknown): string {
   const e = err as { status?: number; message?: string };
   const msg = e?.message ?? String(err);
   const detail = msg.includes(' - ') ? msg.split(' - ').slice(1).join(' - ') : msg;
-  if (e?.status === 403) return `Not allowed: ${detail}`;
+  if (e?.status === 403) return refusal(detail);
   if (e?.status === 409)
     return /already exists/i.test(detail)
       ? `Already exists: ${detail}`

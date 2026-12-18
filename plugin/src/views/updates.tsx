@@ -132,7 +132,7 @@ export default function UpdatesView() {
               header: 'Application',
               cell: ({ i }) => (
                 <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center' }}>
-                  <AppIcon src={i.icon} name={i.title} size={32} />
+                  <AppIcon src={i.icon} path={i.iconPath} name={i.title} size={32} />
                   <RLink to={appHref(i.engine, i.objNamespace, i.name)}>{i.title}</RLink>
                 </Box>
               ),

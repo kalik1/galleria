@@ -291,3 +291,67 @@ function sameScalar(a: any, b: any): boolean {
   }
   return false;
 }
+
+export interface ObjectChange {
+  kind: string;
+  name: string;
+  namespace?: string;
+  what: 'new' | 'gone' | 'changed';
+  before: string;
+  after: string;
+}
+
+/** Secret values never reach the screen: a changed one only says that it is. */
+function hideValues(
+  o: Obj | undefined,
+  other: Obj | undefined,
+  side: 'before' | 'after'
+): Obj | undefined {
+  if (o?.kind !== 'Secret') return o;
+  const c: any = JSON.parse(JSON.stringify(o));
+  for (const f of ['data', 'stringData'])
+    for (const k of Object.keys(c[f] ?? {})) {
+      const same = (other as any)?.[f]?.[k] === c[f][k];
+      c[f][k] =
+        same || !other ? '(hidden)' : side === 'before' ? '(hidden)' : '(hidden, another value)';
+    }
+  return c;
+}
+
+/** What a release's next manifest changes, object by object. */
+export function manifestChanges(before: string, after: string): ObjectChange[] {
+  const key = (o: Obj) =>
+    [
+      String(o.apiVersion ?? '')
+        .split('/')
+        .slice(0, -1)
+        .join('/'),
+      o.kind,
+      o.metadata.namespace ?? '',
+      o.metadata.name,
+    ].join(' ');
+  const a = new Map(parseManifest(before).objects.map(o => [key(o), o]));
+  const b = new Map(parseManifest(after).objects.map(o => [key(o), o]));
+  const text = (o?: Obj) =>
+    o ? yaml.dump(o, { noRefs: true, lineWidth: 120, sortKeys: true }) : '';
+  const out: ObjectChange[] = [];
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(k);
+    const y = b.get(k);
+    if (x && y && text(x) === text(y)) continue;
+    const o = (y ?? x) as Obj;
+    out.push({
+      kind: o.kind ?? '',
+      name: o.metadata.name,
+      namespace: o.metadata.namespace,
+      what: !x ? 'new' : !y ? 'gone' : 'changed',
+      before: text(hideValues(x, y, 'before')),
+      after: text(hideValues(y, x, 'after')),
+    });
+  }
+  const order = { gone: 0, changed: 1, new: 2 };
+  return out.sort(
+    (m, n) =>
+      order[m.what] - order[n.what] || m.kind.localeCompare(n.kind) || m.name.localeCompare(n.name)
+  );
+}
