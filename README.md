@@ -32,7 +32,7 @@ install, and leaves k4all's own components to k4all.
 | Updates | Every application with a newer version, how far the jump is and what it brings, update one or several |
 | Git | Connect a repository (GitHub, GitLab, Gitea, any Git server over HTTPS or SSH; direct commits or pull requests); the repository beside the cluster: each application and operator the same, different, only in Git or only in the cluster, with the side to take; save what runs to Git (Helm releases are handed to Argo CD without a restart; plain objects of a namespace become files); deploy everything in it to a new cluster; files with an editor, commits, open pull requests |
 | Argo CD | Applications (sync with options, refresh, stop, the difference, history, rollback), application sets, projects, repositories (credentials written, never shown); deploy any folder of a repository |
-| Operators | Installed operators, catalogs (add, remove), install plans (review and approve), operator groups, OLM itself: install it from Galleria, update it, remove it |
+| Operators | Installed operators, catalogs (add, remove), install plans (review and approve), operator groups, OLM itself: install it from Galleria, update it, remove it; the objects of an operator's kinds, created from a form made from the kind's schema, as YAML, or with the kind's documentation beside them |
 | Sources | Artifact Hub and your chart repositories (Helm and OCI, with credentials and CA), turn off, remove; ready-made sources in one click |
 | Activity | Every change made from this browser, its outcome and the cluster's answer |
 | Setup | What this cluster has and what each part adds; install or remove the hub and OLM; what your role allows, and which role gives the rest |

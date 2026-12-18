@@ -26,6 +26,7 @@ import {
   pendingPlan,
 } from '../../model/olm';
 import { G, Obj } from '../../model/types';
+import { fieldGroups } from '../../model/values';
 import { objectUrl, packageHref } from '../../shell/nav';
 import { approve, argoContext, targetOf } from '../../ui/actions';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -33,11 +34,13 @@ import { CodeEditor } from '../../ui/Code';
 import { previewCommit } from '../../ui/CommitDialog';
 import { DataTable } from '../../ui/DataTable';
 import { openDialog } from '../../ui/dialogs';
-import { Field, RadioRows } from '../../ui/form';
+import { Field, RadioRows, TextInput } from '../../ui/form';
 import { Action, Empty, KV, Mono, Notice, Panel, RLink, When } from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
-import { Asks, Loading, showYaml } from '../../ui/parts';
+import { Asks, Loading, Pill, showYaml } from '../../ui/parts';
+import { SchemaDocs } from '../../ui/SchemaDocs';
 import { useTokens } from '../../ui/useTokens';
+import { SchemaForm } from '../../ui/ValuesEditor';
 import { NamespaceInput } from '../install';
 import { Pods } from './sections';
 
@@ -344,6 +347,18 @@ function CreateDialog({
   });
   const { objects, broken } = React.useMemo(() => parseManifest(text), [text]);
   const o = objects[0];
+  const crd = useFeed('crds').items.find(c => c.metadata.name === k.crd);
+  const schema = crd?.spec?.versions?.find((v: any) => v.name === k.version)?.schema
+    ?.openAPIV3Schema;
+  const specSchema = schema?.properties?.spec;
+  const groups = React.useMemo(
+    () => (specSchema ? fieldGroups({}, specSchema, {}) : []),
+    [specSchema]
+  );
+  const [view, setView] = React.useState<'form' | 'yaml' | 'docs'>(specSchema ? 'form' : 'yaml');
+  // The YAML is the one truth: the form writes it again on each change.
+  const write = (next: Obj) =>
+    setText(yaml.dump(next, { noRefs: true, lineWidth: 120, skipInvalid: true }));
   const problem =
     broken || !o
       ? 'This is not one valid object'
@@ -353,7 +368,7 @@ function CreateDialog({
       ? 'Give it a name'
       : null;
   return (
-    <Dialog open onClose={close} maxWidth="md" fullWidth aria-labelledby="galleria-create-title">
+    <Dialog open onClose={close} maxWidth="lg" fullWidth aria-labelledby="galleria-create-title">
       <DialogTitle id="galleria-create-title">Create {k.title}</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 1.5 }}>
         <Box sx={{ fontSize: '0.875rem' }}>
@@ -366,7 +381,67 @@ function CreateDialog({
             <NamespaceInput id="c-ns" value={ns} onChange={setNs} />
           </Field>
         )}
-        <CodeEditor value={text} onChange={setText} label={`${k.kind} as YAML`} height={400} />
+        <Box
+          sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}
+          role="group"
+          aria-label={`How to write the ${k.kind}`}
+        >
+          <Pill on={view === 'form'} onClick={() => setView('form')} icon="mdi:form-select">
+            Form
+          </Pill>
+          <Pill on={view === 'yaml'} onClick={() => setView('yaml')} icon="mdi:code-braces">
+            YAML
+          </Pill>
+          <Pill
+            on={view === 'docs'}
+            onClick={() => setView('docs')}
+            icon="mdi:file-document-outline"
+          >
+            Documentation
+          </Pill>
+        </Box>
+        <Box sx={{ minHeight: 400 }}>
+          {view === 'form' &&
+            (!specSchema ? (
+              <Notice tone="idle">
+                The definition of {k.kind} gives no fields for its spec: write it in the YAML.
+              </Notice>
+            ) : broken || !o ? (
+              <Notice tone="err" title="The YAML is not one valid object">
+                Fix it in the YAML: the form edits what the YAML says.
+              </Notice>
+            ) : (
+              <Box sx={{ display: 'grid', gap: 1.5 }}>
+                <Field label="Name" id="c-name">
+                  <TextInput
+                    id="c-name"
+                    mono
+                    value={o.metadata?.name}
+                    onChange={v => write({ ...o, metadata: { ...o.metadata, name: v ?? '' } })}
+                  />
+                </Field>
+                <SchemaForm
+                  groups={groups}
+                  values={o.spec ?? {}}
+                  onChange={spec => write({ ...o, spec })}
+                  nothing={`The spec of ${k.kind} has no fields.`}
+                  asIs="Nothing is set yet."
+                  onlyLabel="Only what is set"
+                />
+              </Box>
+            ))}
+          {view === 'yaml' && (
+            <CodeEditor value={text} onChange={setText} label={`${k.kind} as YAML`} height={400} />
+          )}
+          {view === 'docs' && (
+            <SchemaDocs
+              schema={schema}
+              kind={k.kind}
+              version={`${k.crd.split('.').slice(1).join('.')}/${k.version}`}
+              description={k.description}
+            />
+          )}
+        </Box>
       </DialogContent>
       <DialogActions>
         <Action variant="text" onClick={close}>

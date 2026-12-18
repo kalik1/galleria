@@ -13,7 +13,7 @@ import { forgetDiscovery } from './discovery';
 import { refetch } from './feeds';
 
 export const OLM_VERSION = 'v0.46.0';
-export const HUB_VERSION = '0.1.0';
+export const HUB_VERSION = '0.1.1';
 
 async function unzip(b64: string): Promise<string> {
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));

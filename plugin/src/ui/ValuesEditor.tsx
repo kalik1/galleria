@@ -15,6 +15,7 @@ import { count } from '../model/format';
 import {
   commentsOf,
   dumpValues,
+  FieldGroup,
   fieldGroups,
   filterGroups,
   getAt,
@@ -55,18 +56,12 @@ export function ValuesEditor({
 }) {
   const t = useTokens();
   const [mode, setMode] = React.useState<Mode>('form');
-  const [q, setQ] = React.useState('');
-  const [changed, setChanged] = React.useState(false);
   const parsed = React.useMemo(() => parseValues(text), [text]);
   const def = React.useMemo(() => parseValues(defaults), [defaults]);
   const comments = React.useMemo(() => commentsOf(defaults), [defaults]);
   const groups = React.useMemo(
     () => fieldGroups(def.values, schema, comments),
     [def, schema, comments]
-  );
-  const shown = React.useMemo(
-    () => filterGroups(groups, q, parsed.values, changed),
-    [groups, q, parsed, changed]
   );
   const unknown = React.useMemo(
     () => (def.error ? [] : unknownOverrides(parsed.values, def.values, schema)),
@@ -75,7 +70,6 @@ export function ValuesEditor({
   const n = leafPaths(parsed.values).length;
   const set = (v: Values) => onChange(dumpValues(v));
   const live = shortcuts.filter((s): s is Shortcut => !!s);
-  const filtering = !!q || changed;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {live.length > 0 && !disabled && (
@@ -140,93 +134,14 @@ export function ValuesEditor({
             The chart's defaults do not parse as YAML, so there is no form: use the YAML.
           </Notice>
         ) : (
-          <>
-            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  flex: '1 1 240px',
-                  maxWidth: 460,
-                  px: 1.25,
-                  height: 36,
-                  border: `1px solid ${t.rule}`,
-                  borderRadius: `${t.radius.panel}px`,
-                  '&:focus-within': { borderColor: t.accent },
-                }}
-              >
-                <Icon icon="mdi:magnify" width={18} style={{ color: t.muted }} />
-                <InputBase
-                  value={q}
-                  onChange={e => setQ(e.target.value)}
-                  placeholder="Find a setting"
-                  inputProps={{ 'aria-label': 'Find a setting', spellCheck: false }}
-                  sx={{ flex: 1, fontSize: t.type.body }}
-                />
-              </Box>
-              <Pill on={changed} onClick={() => setChanged(!changed)}>
-                Only what I changed
-              </Pill>
-            </Box>
-            {!groups.length && (
-              <Box sx={{ color: t.muted, fontSize: t.type.body }}>This chart has no settings.</Box>
-            )}
-            {groups.length > 0 && !shown.length && (
-              <Box sx={{ color: t.muted, fontSize: t.type.body }}>
-                {changed && !q ? 'Everything is as the chart has it.' : 'No setting matches.'}
-              </Box>
-            )}
-            <Box>
-              {shown.map((g, i) => {
-                const mine = g.fields.filter(
-                  f => getAt(parsed.values, f.path) !== undefined
-                ).length;
-                return (
-                  <Box
-                    key={`${g.name}${filtering ? '!' : ''}`}
-                    component="details"
-                    open={filtering ? shown.length < 12 : i === 0 && !g.name}
-                    sx={{
-                      borderTop: `1px solid ${t.rule}`,
-                      '&:last-of-type': { borderBottom: `1px solid ${t.rule}` },
-                      '& > summary': {
-                        cursor: 'pointer',
-                        py: 1.1,
-                        '&:focus-visible': { outline: `2px solid ${t.focus}` },
-                      },
-                    }}
-                  >
-                    <summary>
-                      <b>{g.name ? humanize(g.name) : 'General'}</b>
-                      <Box component="span" sx={{ color: t.muted, fontSize: t.type.small, ml: 1 }}>
-                        {count(g.fields.length, 'setting')}
-                        {mine > 0 && `, ${mine} changed`}
-                      </Box>
-                      {g.help && (
-                        <Box
-                          sx={{ color: t.muted, fontSize: t.type.small, pl: 2, maxWidth: '85ch' }}
-                        >
-                          {g.help}
-                        </Box>
-                      )}
-                    </summary>
-                    <Box sx={{ pl: { md: 2 }, pb: 1.5 }}>
-                      {g.fields.map(f => (
-                        <FieldRow
-                          key={f.key}
-                          f={f}
-                          value={getAt(parsed.values, f.path)}
-                          disabled={!!disabled || !!parsed.error}
-                          onChange={v => set(setAt(parsed.values, f.path, v))}
-                        />
-                      ))}
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Box>
-          </>
+          <SchemaForm
+            groups={groups}
+            values={parsed.values}
+            onChange={set}
+            disabled={!!disabled || !!parsed.error}
+            nothing="This chart has no settings."
+            asIs="Everything is as the chart has it."
+          />
         ))}
       {mode === 'yaml' && (
         <>
@@ -262,6 +177,120 @@ export function ValuesEditor({
         <CodeView text={defaults} label="The chart's defaults" file="values.yaml" />
       )}
     </Box>
+  );
+}
+
+/** A form of fields grouped by their top-level map, with a search: a chart's settings, or the spec of a custom resource. */
+export function SchemaForm({
+  groups,
+  values,
+  onChange,
+  disabled,
+  nothing,
+  asIs,
+  onlyLabel = 'Only what I changed',
+}: {
+  groups: FieldGroup[];
+  values: Values;
+  onChange: (v: Values) => void;
+  disabled?: boolean;
+  /** Said when there are no fields at all. */
+  nothing: string;
+  /** Said when "Only what I changed" finds nothing. */
+  asIs: string;
+  /** The filter of what is set ("Only what I changed"). */
+  onlyLabel?: string;
+}) {
+  const t = useTokens();
+  const [q, setQ] = React.useState('');
+  const [changed, setChanged] = React.useState(false);
+  const shown = React.useMemo(
+    () => filterGroups(groups, q, values, changed),
+    [groups, q, values, changed]
+  );
+  const filtering = !!q || changed;
+  return (
+    <>
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            flex: '1 1 240px',
+            maxWidth: 460,
+            px: 1.25,
+            height: 36,
+            border: `1px solid ${t.rule}`,
+            borderRadius: `${t.radius.panel}px`,
+            '&:focus-within': { borderColor: t.accent },
+          }}
+        >
+          <Icon icon="mdi:magnify" width={18} style={{ color: t.muted }} />
+          <InputBase
+            value={q}
+            onChange={e => setQ(e.target.value)}
+            placeholder="Find a setting"
+            inputProps={{ 'aria-label': 'Find a setting', spellCheck: false }}
+            sx={{ flex: 1, fontSize: t.type.body }}
+          />
+        </Box>
+        <Pill on={changed} onClick={() => setChanged(!changed)}>
+          {onlyLabel}
+        </Pill>
+      </Box>
+      {!groups.length && <Box sx={{ color: t.muted, fontSize: t.type.body }}>{nothing}</Box>}
+      {groups.length > 0 && !shown.length && (
+        <Box sx={{ color: t.muted, fontSize: t.type.body }}>
+          {changed && !q ? asIs : 'No setting matches.'}
+        </Box>
+      )}
+      <Box>
+        {shown.map((g, i) => {
+          const mine = g.fields.filter(f => getAt(values, f.path) !== undefined).length;
+          return (
+            <Box
+              key={`${g.name}${filtering ? '!' : ''}`}
+              component="details"
+              open={filtering ? shown.length < 12 : i === 0 && !g.name}
+              sx={{
+                borderTop: `1px solid ${t.rule}`,
+                '&:last-of-type': { borderBottom: `1px solid ${t.rule}` },
+                '& > summary': {
+                  cursor: 'pointer',
+                  py: 1.1,
+                  '&:focus-visible': { outline: `2px solid ${t.focus}` },
+                },
+              }}
+            >
+              <summary>
+                <b>{g.name ? humanize(g.name) : 'General'}</b>
+                <Box component="span" sx={{ color: t.muted, fontSize: t.type.small, ml: 1 }}>
+                  {count(g.fields.length, 'setting')}
+                  {mine > 0 && `, ${mine} changed`}
+                </Box>
+                {g.help && (
+                  <Box sx={{ color: t.muted, fontSize: t.type.small, pl: 2, maxWidth: '85ch' }}>
+                    {g.help}
+                  </Box>
+                )}
+              </summary>
+              <Box sx={{ pl: { md: 2 }, pb: 1.5 }}>
+                {g.fields.map(f => (
+                  <FieldRow
+                    key={f.key}
+                    f={f}
+                    value={getAt(values, f.path)}
+                    disabled={disabled}
+                    onChange={v => onChange(setAt(values, f.path, v))}
+                  />
+                ))}
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+    </>
   );
 }
 
