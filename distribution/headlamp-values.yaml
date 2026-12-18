@@ -1,0 +1,29 @@
+# Galleria in Headlamp installed with its Helm chart, on any cluster:
+#
+#   helm upgrade --install headlamp headlamp/headlamp -n headlamp \
+#     --create-namespace -f headlamp-values.yaml
+#
+# The plugin is copied from its image by an init container. The hub is
+# optional: install it from Galleria (Setup, "Install the hub"), or with
+#   kubectl apply --server-side -k distribution/hub
+# and the roles for your users with
+#   kubectl apply -f distribution/rbac.yaml
+initContainers:
+  - name: galleria-plugin
+    image: ghcr.io/kalik1/galleria-headlamp-plugin:0.1.0
+    imagePullPolicy: IfNotPresent
+    command: [sh, -c, "cp -R /plugins/galleria-headlamp-plugin/. /galleria-plugin/"]
+    resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 100
+      runAsGroup: 101
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+      seccompProfile: {type: RuntimeDefault}
+    volumeMounts: [{name: galleria-plugin, mountPath: /galleria-plugin}]
+volumes:
+  - {name: galleria-plugin, emptyDir: {sizeLimit: 16Mi}}
+volumeMounts:
+  - {name: galleria-plugin, mountPath: /headlamp/plugins/galleria-headlamp-plugin, readOnly: true}

@@ -1,0 +1,6 @@
+**/node_modules
+**/dist
+**/.eslintcache
+.git
+.claude
+.env.build

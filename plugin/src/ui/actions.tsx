@@ -373,7 +373,8 @@ async function removeOperator(
 }
 
 export async function rollback(i: Installed, revision: number): Promise<boolean> {
-  let now, then;
+  let now;
+  let then;
   try {
     [now, then] = await Promise.all([
       getRelease(i.namespace, i.name),
