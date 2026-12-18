@@ -1,0 +1,24 @@
+# Galleria's hub: ghcr.io/kalik1/galleria-hub:<version>
+# Build context: the repository root.
+ARG GO_IMAGE=docker.io/library/golang:1.26-alpine
+ARG BASE_IMAGE=gcr.io/distroless/static-debian12:nonroot
+
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
+ARG TARGETOS=linux TARGETARCH=amd64 HUB_VERSION=dev
+WORKDIR /src
+COPY hub/go.mod hub/go.sum ./
+RUN go mod download
+COPY hub/ ./
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w -X main.version=${HUB_VERSION}" -o /galleria-hub ./cmd/galleria-hub
+
+FROM ${BASE_IMAGE}
+ARG HUB_VERSION=dev
+LABEL org.opencontainers.image.title="Galleria hub" \
+      org.opencontainers.image.description="The in-cluster part of Galleria: charts, Helm releases as the user, Git repositories, as an aggregated Kubernetes API" \
+      org.opencontainers.image.source="https://github.com/kalik1/galleria" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.version="${HUB_VERSION}"
+COPY --from=build /galleria-hub /galleria-hub
+USER 65532:65532
+ENTRYPOINT ["/galleria-hub"]

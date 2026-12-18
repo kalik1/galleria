@@ -1,0 +1,7 @@
+plugin/node_modules/
+plugin/dist/
+plugin/.eslintcache
+plugin/*.tar.gz
+plugin/*.tar.gz.sha256
+.env.build
+.claude/

@@ -1,0 +1,288 @@
+/*
+ * What can be done to an installed application, the same from a card, a
+ * table row or its page: each previews what it writes, and each engine does
+ * it its own way.
+ */
+
+import { kmerge, objPath } from '../api/client';
+import { feedNow } from '../api/feeds';
+import { getRelease, rollbackRelease, uninstallRelease, upgradeRelease } from '../api/hub';
+import { wrote } from '../api/refresh';
+import { runTask } from '../api/tasks';
+import { FINALIZER, inlineValues, SyncChoice, syncPatch, withChart } from '../model/argo';
+import { ChartRef } from '../model/chartRef';
+import { adoptRelease, appFile, applicationFiles, GitFile, GitTarget, intoGit, operatorContent, operatorFile, valuesFile } from '../model/git';
+import { Installed } from '../model/installed';
+import { pendingPlan } from '../model/olm';
+import { ANN, G, Obj } from '../model/types';
+import { dumpValues } from '../model/values';
+import { previewChange } from './ChangeDialog';
+import { CommitOptions, previewCommit } from './CommitDialog';
+import { confirm } from './dialogs';
+
+const ARGO = `${G.argo}/v1alpha1`;
+const appPath = (a: Obj) => objPath(ARGO, 'applications', a.metadata.name, a.metadata.namespace);
+
+export function patchApplication(app: Obj, patch: unknown): Promise<Obj> {
+  return kmerge<Obj>(appPath(app), patch).then(r => {
+    wrote('Application');
+    return r;
+  });
+}
+
+export function syncApplication(app: Obj, choice: SyncChoice = {}, title = 'Sync'): Promise<unknown> {
+  return runTask(
+    { title: `${title} ${app.metadata.name}`, target: { kind: 'Application', namespace: app.metadata.namespace, name: app.metadata.name }, detail: `sync Application ${app.metadata.namespace}/${app.metadata.name}`, until: choice.dryRun ? undefined : { type: 'argo', namespace: app.metadata.namespace ?? '', name: app.metadata.name } },
+    () => patchApplication(app, syncPatch('', choice)),
+    () => 'Argo CD is on it'
+  ).catch(() => undefined);
+}
+
+export const argoContext = (namespace: string): NonNullable<CommitOptions['argo']> => ({ namespace, applications: feedNow('applications').items });
+
+/** Where an application's files are, when its GitTarget is connected here. */
+export function targetOf(i: Installed, targets: GitTarget[]): GitTarget | undefined {
+  return targets.find(t => t.metadata.name === i.gitTarget);
+}
+
+/** Changes the chart version or the values, where they are written: Git, the Application, or Helm. */
+export async function changeApplication(i: Installed, change: { version?: string; values: string }, targets: GitTarget[], argoNamespace: string): Promise<boolean> {
+  const title = change.version && change.version !== i.version ? `Update ${i.title} to ${change.version}` : `Change ${i.title}`;
+  if (i.engine === 'helm') {
+    const rel = i.release as NonNullable<Installed['release']>;
+    const chart: ChartRef | undefined = i.chart?.repoURL ? { ...i.chart, version: change.version ?? i.version } : undefined;
+    await runTask(
+      { title, target: { kind: 'Release', namespace: rel.namespace, name: rel.name }, detail: `helm upgrade ${rel.namespace}/${rel.name}`, until: { type: 'release', namespace: rel.namespace, name: rel.name }, timeoutMs: 20 * 60_000 },
+      () => upgradeRelease({ name: rel.name, namespace: rel.namespace, chart, values: change.values, description: title }).then(r => {
+        wrote('Release');
+        return r;
+      }),
+      () => 'Written: waiting for it to run'
+    );
+    return true;
+  }
+  const app = i.obj as Obj;
+  const until = { type: 'argo' as const, namespace: app.metadata.namespace ?? '', name: app.metadata.name };
+  const target = targetOf(i, targets);
+  if (target) {
+    const next = intoGit(withChart(app, { version: change.version }), target);
+    const r = await previewCommit({ title, target, files: () => ({ write: applicationFiles(target, next, change.values) }), message: title, until, argo: argoContext(argoNamespace), after: () => patchApplication(app, { metadata: { annotations: { 'argocd.argoproj.io/refresh': 'normal' } } }).then(() => undefined, () => undefined) });
+    return !!r;
+  }
+  return previewChange({ title, op: 'update', before: app, after: withChart(app, { version: change.version, values: change.values }), action: change.version && change.version !== i.version ? 'Update' : 'Save', until });
+}
+
+/** The values as their author wrote them: from Git, from the Application, from the release. */
+export async function currentValues(i: Installed, files?: { path: string; content: string }[], target?: GitTarget): Promise<{ text: string; from: 'git' | 'application' | 'release' | 'elsewhere' }> {
+  if (i.engine === 'helm') return { text: (await getRelease(i.objNamespace, i.name)).values, from: 'release' };
+  const app = i.obj as Obj;
+  const inline = inlineValues(app, dumpValues);
+  if (inline !== null) return { text: inline, from: 'application' };
+  const f = target && files?.find(x => x.path === valuesFile(target, i.name));
+  if (f) return { text: f.content, from: 'git' };
+  return { text: '', from: 'elsewhere' };
+}
+
+export async function removeApplication(i: Installed, targets: GitTarget[], argoNamespace: string): Promise<boolean> {
+  const title = `Remove ${i.title}`;
+  if (i.engine === 'helm') {
+    const r = await confirm({
+      title,
+      danger: true,
+      confirm: 'Remove',
+      typeToConfirm: i.name,
+      consequences: [`Helm deletes everything it installed as ${i.name} in ${i.namespace}.`, 'Volumes made by a StatefulSet stay, with their data, until you delete them.', 'Custom resource definitions of the chart stay too.'],
+      option: { label: 'Keep its objects running', help: 'Helm only forgets the release: nothing is deleted, and nothing updates it any more.' },
+    });
+    if (!r) return false;
+    await runTask({ title, target: { kind: 'Release', namespace: i.namespace, name: i.name }, detail: `helm uninstall ${i.namespace}/${i.name}${r.option ? ' (objects kept)' : ''}`, until: { type: 'gone', kind: 'Release', namespace: i.namespace, name: i.name } }, () => uninstallRelease(i.namespace, i.name, r.option).finally(() => wrote('Release'))).catch(() => undefined);
+    return true;
+  }
+  if (i.engine === 'argo') {
+    const app = i.obj as Obj;
+    const gone = { type: 'gone' as const, kind: 'Application', namespace: app.metadata.namespace ?? '', name: app.metadata.name };
+    const target = targetOf(i, targets);
+    if (target) {
+      const r = await previewCommit({
+        title,
+        target,
+        files: tree => ({ write: [], remove: tree.files.map(f => f.path).filter(p => p === appFile(target, i.name) || p.startsWith(valuesFile(target, i.name).replace(/values\.yaml$/, ''))) }),
+        message: title,
+        action: 'Commit and remove',
+        danger: true,
+        consequences: ['Argo CD deletes the application and what it created once the files are gone from the branch.', 'The history of the repository keeps them: reverting the commit brings the application back, not its data.'],
+        until: gone,
+        argo: argoContext(argoNamespace),
+      });
+      return !!r;
+    }
+    const cascades = (app.metadata.finalizers ?? []).some(f => f.startsWith(FINALIZER));
+    const r = await confirm({
+      title,
+      danger: true,
+      confirm: 'Remove',
+      typeToConfirm: i.name,
+      consequences: [`Argo CD forgets ${i.name}.`, 'With its objects deleted, data on volumes it created goes too.'],
+      option: { label: 'Delete its objects too', help: 'Off: they keep running, and nothing manages them.', initial: cascades },
+    });
+    if (!r) return false;
+    const before = r.option === cascades ? app : await patchApplication(app, { metadata: { finalizers: r.option ? [...(app.metadata.finalizers ?? []), FINALIZER] : (app.metadata.finalizers ?? []).filter(f => !f.startsWith(FINALIZER)) } });
+    return previewChange({ title, op: 'delete', before, danger: true, action: 'Remove', until: gone });
+  }
+  if (i.engine === 'olmv1') return previewChange({ title, op: 'delete', before: i.obj, danger: true, action: 'Remove', typeToConfirm: i.name, consequences: ['OLM deletes everything the extension installed, its kinds included: every object of those kinds is deleted with them.'], until: { type: 'gone', kind: 'ClusterExtension', namespace: '', name: i.name } });
+  return removeOperator(i, targets, argoNamespace);
+}
+
+async function removeOperator(i: Installed, targets: GitTarget[], argoNamespace: string): Promise<boolean> {
+  const sub = i.obj as Obj;
+  const title = `Remove ${i.title}`;
+  const csvs = feedNow('csvs').items;
+  const csv = csvs.find(c => c.metadata.namespace === sub.metadata.namespace && c.metadata.name === sub.status?.installedCSV);
+  const kinds: string[] = (csv?.spec?.customresourcedefinitions?.owned ?? []).map((c: any) => c.kind);
+  const consequences = [
+    'The operator stops: what it made keeps running, and nobody looks after it.',
+    kinds.length ? `Its kinds (${kinds.slice(0, 6).join(', ')}${kinds.length > 6 ? '…' : ''}) and their objects stay: OLM never deletes them.` : 'Objects of its kinds stay: OLM never deletes them.',
+  ];
+  const target = targetOf(i, targets);
+  if (target) {
+    const r = await previewCommit({ title, target, danger: true, action: 'Commit and remove', message: title, consequences, files: () => ({ write: [], remove: [operatorFile(target, i.name)] }), argo: argoContext(argoNamespace), until: { type: 'gone', kind: 'Subscription', namespace: i.namespace, name: i.name } });
+    return !!r;
+  }
+  return previewChange({
+    title,
+    op: 'delete',
+    before: sub,
+    danger: true,
+    action: 'Remove',
+    typeToConfirm: i.name,
+    consequences,
+    // The Subscription first: with it there OLM would install the version again.
+    others: csv ? [{ op: 'delete', before: csv, when: 'after' }] : [],
+    until: { type: 'gone', kind: 'ClusterServiceVersion', namespace: i.namespace, name: csv?.metadata.name ?? '-' },
+  });
+}
+
+export async function rollback(i: Installed, revision: number): Promise<boolean> {
+  const r = await confirm({ title: `Take ${i.title} back to revision ${revision}`, confirm: 'Roll back', consequences: ['Helm applies the chart and the values of that revision again, as a new revision.', 'Data written meanwhile stays as it is: an older version may not read it.'] });
+  if (!r) return false;
+  await runTask({ title: `Roll ${i.title} back to ${revision}`, target: { kind: 'Release', namespace: i.namespace, name: i.name }, detail: `helm rollback ${i.namespace}/${i.name} ${revision}`, until: { type: 'release', namespace: i.namespace, name: i.name } }, () => rollbackRelease(i.namespace, i.name, revision).finally(() => wrote('Release'))).catch(() => undefined);
+  return true;
+}
+
+export interface Saved {
+  files: GitFile[];
+  consequences: string[];
+  until?: CommitOptions['until'];
+  /** After the commit: Helm forgets a release Argo CD takes over. */
+  after?: () => Promise<void>;
+}
+
+/** An application of the cluster as the files that keep it in Git; null with the reason when it cannot be. */
+export async function filesOf(i: Installed, target: GitTarget, argoNamespace: string): Promise<Saved | { why: string }> {
+  if (i.engine === 'olm') {
+    const sub = i.obj as Obj;
+    const group = feedNow('operatorGroups').items.find(g => g.metadata.namespace === sub.metadata.namespace);
+    const ns = feedNow('namespaces').items.find(n => n.metadata.name === sub.metadata.namespace);
+    const marked = { ...sub, metadata: { ...sub.metadata, annotations: { ...(sub.metadata.annotations ?? {}), [ANN.target]: target.metadata.name } } };
+    const objects = [...(ns ? [{ apiVersion: 'v1', kind: 'Namespace', metadata: { name: ns.metadata.name } } as Obj] : []), ...(group ? [group] : []), marked];
+    return { files: [{ path: operatorFile(target, i.name), content: operatorContent(objects) }], consequences: ['The operator keeps running: Argo CD takes over the same objects.'], until: { type: 'operator', namespace: i.namespace, name: i.name } };
+  }
+  if (i.engine === 'argo') {
+    const app = i.obj as Obj;
+    const values = inlineValues(app, dumpValues);
+    if (i.chart && values === null) return { why: 'Its values are already files of another repository: it is kept in Git there.' };
+    return {
+      files: applicationFiles(target, intoGit(app, target), values ?? ''),
+      consequences: ['Nothing restarts: the application is the same, its settings now come from the repository.', 'From here on, change it in Galleria (which commits) or in the repository.'],
+      until: { type: 'argo', namespace: app.metadata.namespace ?? '', name: app.metadata.name },
+    };
+  }
+  if (i.engine !== 'helm' || !i.chart?.repoURL) return { why: 'Galleria does not know which repository its chart comes from.' };
+  // A Helm release: Argo CD adopts the objects, then Helm forgets them.
+  const { values } = await getRelease(i.namespace, i.name);
+  const app = adoptRelease({ name: i.name, namespace: i.namespace, chart: i.chart, title: i.title === i.name ? undefined : i.title, icon: i.icon }, argoNamespace, target, values);
+  return {
+    files: applicationFiles(target, app, values),
+    consequences: ['Argo CD takes over the objects the release has: same names, same chart, same values.', 'Then Helm forgets the release, so that only one of the two manages it. Its objects are not deleted.'],
+    until: { type: 'argo', namespace: argoNamespace, name: i.name },
+    after: async () => {
+      await uninstallRelease(i.namespace, i.name, true);
+      wrote('Release');
+    },
+  };
+}
+
+/** Cluster to Git: what the cluster has becomes files of a repository, in one commit, and Argo CD follows them. */
+export async function saveToGit(list: Installed[], target: GitTarget, argoNamespace: string): Promise<boolean> {
+  const title = list.length === 1 ? `Save ${list[0].title} to Git` : `Save ${list.length} applications to Git`;
+  let saved: (Saved & { i: Installed })[] = [];
+  const left: string[] = [];
+  try {
+    for (const i of list) {
+      const s = await filesOf(i, target, argoNamespace);
+      if ('why' in s) left.push(`${i.title}: ${s.why}`);
+      else saved.push({ ...s, i });
+    }
+  } catch (e) {
+    saved = [];
+    left.push((e as Error).message);
+  }
+  if (!saved.length) {
+    await confirm({ title, infoOnly: true, consequences: left });
+    return false;
+  }
+  const r = await previewCommit({
+    title,
+    target,
+    message: title,
+    argo: argoContext(argoNamespace),
+    files: () => ({ write: saved.flatMap(s => s.files) }),
+    consequences: [...new Set(saved.flatMap(s => s.consequences))],
+    warning: left.length ? `Left out: ${left.join(' ')}` : undefined,
+    until: saved.length === 1 ? saved[0].until : undefined,
+    after: async () => {
+      for (const s of saved) await s.after?.();
+    },
+  });
+  return !!r;
+}
+
+/** A Helm release handed to Argo CD, without Git. */
+export async function handToArgo(i: Installed, argoNamespace: string): Promise<boolean> {
+  if (!i.chart?.repoURL) return false;
+  const { values } = await getRelease(i.namespace, i.name);
+  const app = adoptRelease({ name: i.name, namespace: i.namespace, chart: i.chart, icon: i.icon }, argoNamespace, null, values);
+  const ok = await previewChange({
+    title: `Hand ${i.title} over to Argo CD`,
+    op: 'create',
+    after: app,
+    action: 'Hand it over',
+    consequences: ['Argo CD takes over the objects the release has: same names, same chart, same values.', 'Then Helm forgets the release. Its objects are not deleted.'],
+    until: { type: 'argo', namespace: argoNamespace, name: i.name },
+  });
+  if (ok) await runTask({ title: `Make Helm forget ${i.title}`, target: { kind: 'Release', namespace: i.namespace, name: i.name }, detail: `drop the Helm record of ${i.namespace}/${i.name}` }, () => uninstallRelease(i.namespace, i.name, true).finally(() => wrote('Release'))).catch(() => undefined);
+  return ok;
+}
+
+/** Approves the install plan a subscription waits for. */
+export async function approvePlan(i: Installed): Promise<boolean> {
+  const sub = i.obj as Obj;
+  const plan = pendingPlan(sub, feedNow('installPlans').items);
+  return plan ? approve(plan, i.title) : false;
+}
+
+export function approve(plan: Obj, title: string): Promise<boolean> {
+  const names: string[] = plan.spec?.clusterServiceVersionNames ?? [];
+  const steps: any[] = plan.status?.plan ?? [];
+  const kinds = [...new Set(steps.map(s => s.resource?.kind).filter(Boolean))];
+  const sub = feedNow('subscriptions').items.find(s => s.metadata.namespace === plan.metadata.namespace && s.status?.installPlanRef?.name === plan.metadata.name);
+  return previewChange({
+    title: `Approve ${title}`,
+    op: 'update',
+    before: plan,
+    after: { ...plan, spec: { ...plan.spec, approved: true } },
+    action: 'Approve',
+    consequences: [`OLM installs ${names.join(', ')}.`, ...(kinds.length ? [`It writes ${steps.length} objects: ${kinds.join(', ')}.`] : [])],
+    until: sub ? { type: 'operator', namespace: sub.metadata.namespace ?? '', name: sub.metadata.name } : undefined,
+  });
+}

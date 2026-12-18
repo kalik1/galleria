@@ -1,0 +1,10 @@
+# The store's first source: the public Artifact Hub.
+apiVersion: galleria.magesgate.com/v1alpha1
+kind: Source
+metadata:
+  name: artifact-hub
+  labels: {app.kubernetes.io/part-of: galleria}
+spec:
+  type: ArtifactHub
+  displayName: Artifact Hub
+  url: https://artifacthub.io

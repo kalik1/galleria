@@ -1,0 +1,85 @@
+# The hub's own access.
+#
+# galleria-hub-impersonator lets the hub act as the caller of each Helm
+# call, and only that: Helm then does what the caller's own roles allow.
+# Whoever controls the hub's account can act as anyone, so its namespace is
+# as sensitive as a cluster administrator's credentials (ADR-0002). Leave
+# that ClusterRoleBinding out to run Galleria without its Helm engine:
+# installs then go through Argo CD or Git.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: galleria-hub
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+rules:
+  - apiGroups: [galleria.magesgate.com]
+    resources: [sources, gittargets]
+    verbs: [get, list]
+  - apiGroups: [apiregistration.k8s.io]
+    resources: [apiservices]
+    resourceNames: [v1alpha1.hub.galleria.magesgate.com]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: galleria-hub
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: galleria-hub}
+subjects: [{kind: ServiceAccount, name: galleria-hub, namespace: galleria}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: galleria-hub:auth-delegator
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:auth-delegator}
+subjects: [{kind: ServiceAccount, name: galleria-hub, namespace: galleria}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: galleria-hub-impersonator
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+rules:
+  - apiGroups: ['']
+    resources: [users, groups, serviceaccounts]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: galleria-hub-impersonator
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: galleria-hub-impersonator}
+subjects: [{kind: ServiceAccount, name: galleria-hub, namespace: galleria}]
+---
+# In its namespace: its certificates, and the credentials of Sources and
+# GitTargets, which it reads by name and never lists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: galleria-hub
+  namespace: galleria
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+rules:
+  - {apiGroups: [''], resources: [secrets], verbs: [get, create]}
+  - {apiGroups: [''], resources: [secrets], resourceNames: [galleria-hub-tls], verbs: [update]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: galleria-hub
+  namespace: galleria
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: galleria-hub}
+subjects: [{kind: ServiceAccount, name: galleria-hub, namespace: galleria}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: galleria-hub:authentication-reader
+  namespace: kube-system
+  labels: {app.kubernetes.io/name: galleria-hub, app.kubernetes.io/part-of: galleria}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: extension-apiserver-authentication-reader}
+subjects: [{kind: ServiceAccount, name: galleria-hub, namespace: galleria}]

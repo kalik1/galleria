@@ -1,0 +1,104 @@
+# Galleria's own objects: where applications come from (Source) and where
+# installs are written to in Git (GitTarget). Both are cluster-scoped and
+# hold no credentials: a secretRef names a Secret of the hub's namespace.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: sources.galleria.magesgate.com
+  labels: {app.kubernetes.io/part-of: galleria}
+spec:
+  group: galleria.magesgate.com
+  scope: Cluster
+  names: {plural: sources, singular: source, kind: Source, listKind: SourceList, categories: [galleria]}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Type, type: string, jsonPath: .spec.type}
+        - {name: URL, type: string, jsonPath: .spec.url}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [type, url]
+              x-kubernetes-validations:
+                - {rule: "self.type != 'OCIRegistry' || self.url.startsWith('oci://')", message: "an OCI registry's url starts with oci://"}
+                - {rule: "self.type == 'OCIRegistry' || self.url.startsWith('https://') || self.url.startsWith('http://')", message: "the url starts with https:// or http://"}
+                - {rule: "self.type != 'OCIRegistry' || (has(self.charts) && size(self.charts) > 0)", message: "an OCI registry cannot be listed: name its charts"}
+              properties:
+                type:
+                  type: string
+                  enum: [ArtifactHub, HelmRepository, OCIRegistry]
+                  description: ArtifactHub is a search engine of many repositories; the others are one repository each.
+                displayName: {type: string, maxLength: 80}
+                url: {type: string, maxLength: 2048}
+                charts:
+                  type: array
+                  maxItems: 200
+                  items: {type: string, minLength: 1}
+                  description: The charts of an OCI registry, which has no index.
+                secretRef:
+                  type: object
+                  required: [name]
+                  description: A Secret of the hub's namespace with username and password.
+                  properties: {name: {type: string, minLength: 1}}
+                caBundle: {type: string, description: PEM certificates the repository's is checked with.}
+                insecureSkipTLSVerify: {type: boolean}
+                disabled: {type: boolean, description: 'Keep it, but leave it out of the store.'}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gittargets.galleria.magesgate.com
+  labels: {app.kubernetes.io/part-of: galleria}
+spec:
+  group: galleria.magesgate.com
+  scope: Cluster
+  names: {plural: gittargets, singular: gittarget, kind: GitTarget, listKind: GitTargetList, categories: [galleria]}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: URL, type: string, jsonPath: .spec.url}
+        - {name: Branch, type: string, jsonPath: .spec.branch}
+        - {name: Path, type: string, jsonPath: .spec.path}
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [url]
+              x-kubernetes-validations:
+                - {rule: "!self.url.matches('^[a-z]+://[^/@]*:[^/@]*@')", message: "the url carries a password: put it in the Secret"}
+                - {rule: "!has(self.mode) || self.mode != 'PullRequest' || (has(self.provider) && self.provider != 'Generic')", message: "pull requests need a provider: GitHub, GitLab or Gitea"}
+              properties:
+                url: {type: string, minLength: 1, maxLength: 2048}
+                branch: {type: string, default: main, maxLength: 250}
+                path:
+                  type: string
+                  default: ""
+                  maxLength: 500
+                  description: The directory this cluster owns in the repository, such as clusters/home. Galleria writes nowhere else.
+                provider: {type: string, enum: [GitHub, GitLab, Gitea, Generic], default: Generic}
+                apiURL: {type: string, description: "The forge's API, when it is not where its provider puts it."}
+                mode:
+                  type: string
+                  enum: [Direct, PullRequest]
+                  default: Direct
+                  description: Direct commits to the branch; PullRequest opens one for each change.
+                secretRef:
+                  type: object
+                  required: [name]
+                  description: A Secret of the hub's namespace with username and password (a token), or sshPrivateKey and knownHosts.
+                  properties: {name: {type: string, minLength: 1}}
+                caBundle: {type: string}
+                insecureSkipTLSVerify: {type: boolean}

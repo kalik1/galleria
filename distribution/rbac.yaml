@@ -1,0 +1,60 @@
+# Roles for Galleria's users. They give Galleria's own API; what an install
+# may create stays with the user's other roles (Helm runs as the user, Argo
+# CD and OLM objects are written as the user).
+#
+#   galleria-viewer      the store, what is installed, Argo CD, OLM, sources
+#   galleria-installer   + reads any chart, installs with Helm (bind it in a
+#                        namespace, with edit or admin there, to keep a user
+#                        to that namespace), reads and commits to Git targets
+#   galleria-admin       + sources, Git targets, Argo CD and OLM objects
+#
+# Two of these reach far. Committing to a repository Argo CD deploys from is
+# deploying with Argo CD's rights; so is creating an Application. Both are
+# in the role that says so.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: galleria-viewer
+  labels: {app.kubernetes.io/part-of: galleria}
+rules:
+  - {apiGroups: [galleria.magesgate.com], resources: [sources, gittargets], verbs: [get, list, watch]}
+  - {apiGroups: [hub.galleria.magesgate.com], resources: [catalogs, catalogs/artifacthub], verbs: [get, list]}
+  - {apiGroups: [hub.galleria.magesgate.com], resources: [releases, releases/history], verbs: [get, list]}
+  - {apiGroups: [argoproj.io], resources: [applications, applicationsets, appprojects], verbs: [get, list, watch]}
+  - {apiGroups: [operators.coreos.com], resources: ['*'], verbs: [get, list, watch]}
+  - {apiGroups: [packages.operators.coreos.com], resources: ['*'], verbs: [get, list]}
+  - {apiGroups: [olm.operatorframework.io], resources: ['*'], verbs: [get, list, watch]}
+  - {apiGroups: [apiextensions.k8s.io], resources: [customresourcedefinitions], verbs: [get, list]}
+  - {apiGroups: [''], resources: [namespaces], verbs: [get, list, watch]}
+  - {apiGroups: [k4all.magesgate.com], resources: ['*'], verbs: [get, list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: galleria-installer
+  labels: {app.kubernetes.io/part-of: galleria}
+rules:
+  - {apiGroups: [hub.galleria.magesgate.com], resources: [charts], verbs: [create]}
+  - {apiGroups: [hub.galleria.magesgate.com], resources: [releases], verbs: [get, list, create, update, delete]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: galleria-admin
+  labels: {app.kubernetes.io/part-of: galleria}
+rules:
+  - {apiGroups: [galleria.magesgate.com], resources: [sources, gittargets], verbs: ['*']}
+  - {apiGroups: [hub.galleria.magesgate.com], resources: ['*'], verbs: ['*']}
+  - {apiGroups: [argoproj.io], resources: [applications, applicationsets, appprojects], verbs: ['*']}
+  - {apiGroups: [operators.coreos.com], resources: ['*'], verbs: ['*']}
+  - {apiGroups: [olm.operatorframework.io], resources: ['*'], verbs: ['*']}
+---
+# Credentials of sources and Git targets: written, never read back by
+# Galleria. Bind it in the hub's namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: galleria-credentials
+  labels: {app.kubernetes.io/part-of: galleria}
+rules:
+  - {apiGroups: [''], resources: [secrets], verbs: [create, patch, delete]}
