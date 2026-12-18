@@ -1,51 +1,140 @@
 name: CI
 
-# Lint, type check, unit tests and build of the plugin; vet and tests of the
-# hub. Nothing is pushed.
+# Every pull request and every push to main: the plugin (lint, type check,
+# unit tests, build), the hub (gofmt, vet, tests), and both images built for
+# amd64 and arm64, not pushed. The release workflow runs the same checks
+# before a release. Nothing is built anywhere else.
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   plugin:
+    name: Plugin
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: plugin
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: plugin/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm run lint
-      - run: npm run tsc
-      - run: npm test
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run tsc
+
+      - name: Unit tests
+        run: npm test # CI=true on GitHub runners: vitest runs once
+
+      - name: Build
+        run: npm run build
+
       - name: Generated files are committed
         run: git diff --exit-code -- .
 
+      - name: Keep the built plugin
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: galleria-headlamp-plugin
+          path: |
+            plugin/dist/main.js
+            plugin/package.json
+          if-no-files-found: error
+
   hub:
+    name: Hub
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: hub
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5 # pin to a commit before the first release
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: hub/go.mod
-      - run: test -z "$(gofmt -l .)"
-      - run: go vet ./...
-      - run: go test ./...
+          cache-dependency-path: hub/go.sum
+
+      - name: Formatted
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Tests
+        run: go test ./...
+
+  bundles:
+    name: Cluster bundles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build galleria-roles.yaml and galleria-hub.yaml
+        run: .github/scripts/cluster-bundles.sh "${RUNNER_TEMP}/bundles"
+
+  image:
+    name: Image ${{ matrix.name }} (amd64, arm64)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: plugin
+            file: Containerfile
+            args: PLUGIN_VERSION=ci
+          - name: hub
+            file: Containerfile.hub
+            args: HUB_VERSION=ci
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The build stages run on the runner's platform (npm, go cross-compile);
+      # the final stages only copy files: no emulation is needed.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          build-args: ${{ matrix.args }}
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

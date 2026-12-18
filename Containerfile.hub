@@ -4,7 +4,9 @@ ARG GO_IMAGE=docker.io/library/golang:1.26-alpine
 ARG BASE_IMAGE=gcr.io/distroless/static-debian12:nonroot
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
-ARG TARGETOS=linux TARGETARCH=amd64 HUB_VERSION=dev
+# Set by BuildKit for each platform of the build.
+ARG TARGETOS TARGETARCH
+ARG HUB_VERSION=dev
 WORKDIR /src
 COPY hub/go.mod hub/go.sum ./
 RUN go mod download
