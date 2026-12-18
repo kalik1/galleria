@@ -143,7 +143,8 @@ function redacted(o: Obj | null | undefined, paths: string[]): Obj | null | unde
     const last = keys[keys.length - 1];
     const v = node?.[last];
     if (v && typeof v === 'object') {
-      for (const k of Object.keys(v)) if (!plain(k, v[k])) v[k] = HIDDEN;
+      // data is base64: an address with a password in it would not show as one.
+      for (const k of Object.keys(v)) if (last === 'data' || !plain(k, v[k])) v[k] = HIDDEN;
     } else if (v !== undefined) node[last] = HIDDEN;
   }
   return c;

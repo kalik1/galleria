@@ -135,13 +135,13 @@ export const refreshPatch = (hard = false) => ({
 export const stopPatch = () => ({ status: { operationState: { phase: 'Terminating' } } });
 
 /** Rolls back to an entry of status.history: the sources it ran. Automated sync would undo it, so Argo CD wants it off. */
-export function rollbackPatch(user: string, entry: any): any {
+export function rollbackPatch(user: string, entry: any, prune = false): any {
   return {
     operation: {
       initiatedBy: { username: user || 'galleria' },
       info: [{ name: 'Rollback to', value: `#${entry.id}` }],
       sync: {
-        prune: true,
+        prune,
         ...(entry.revisions ? { revisions: entry.revisions } : { revision: entry.revision }),
         ...(entry.sources ? { sources: entry.sources } : { source: entry.source }),
       },
@@ -318,13 +318,30 @@ const b64 = (v?: string): string => {
   }
 };
 
+/** An address without the user and password some put in it. */
+export const withoutUser = (url: string) => url.replace(/^([a-z0-9+.-]+:\/\/)[^/@]*@/i, '$1');
+
+/** The fields of a repository Secret that are not credentials. */
+const REPO_PLAIN = ['name', 'type', 'url', 'project', 'enableOCI'];
+
+/**
+ * A repository Secret as Galleria keeps it: its credentials only say that
+ * they are there, so they never stay in the page.
+ */
+export function withoutCredentials(s: Obj): Obj {
+  const data: Record<string, string> = {};
+  for (const [k, v] of Object.entries<string>(s.data ?? {}))
+    data[k] = REPO_PLAIN.includes(k) ? v : 'eA==';
+  return { ...s, data };
+}
+
 export function repositoryOf(s: Obj): ArgoRepository {
   const d = s.data ?? {};
   return {
     name: b64(d.name) || s.metadata.name,
     secret: s.metadata.name,
     type: b64(d.type) || 'git',
-    url: b64(d.url),
+    url: withoutUser(b64(d.url)),
     project: b64(d.project) || undefined,
     auth: d.sshPrivateKey
       ? 'SSH key'

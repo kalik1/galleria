@@ -659,9 +659,21 @@ export function secretsOf(files: GitFile[], before: GitFile[] = []): string[] {
         return Object.keys({ ...d.data, ...d.stringData }).length
           ? [`Secret ${d.metadata?.name}`]
           : [];
-      return [d.spec?.source, ...(d.spec?.sources ?? [])].flatMap((s: any) =>
-        secretsIn(s?.helm?.valuesObject ?? {})
-      );
+      const helm = [d.spec?.source, ...(d.spec?.sources ?? [])].flatMap((s: any) => {
+        let values: any = {};
+        try {
+          values = s?.helm?.values ? yaml.load(s.helm.values) : {};
+        } catch {
+          // Not YAML: Argo CD would refuse it anyway.
+        }
+        return [
+          ...secretsIn(s?.helm?.valuesObject ?? {}),
+          ...secretsIn(values ?? {}),
+          ...secretsIn(s?.helm?.parameters ?? [], 'parameters'),
+        ];
+      });
+      // Workloads: literal environment values.
+      return [...helm, ...secretsIn(d.spec?.template ?? d.spec?.jobTemplate ?? {}, d.kind)];
     });
   };
   // What the file already held is there already.

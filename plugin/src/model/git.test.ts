@@ -165,3 +165,32 @@ describe('secretsOf', () => {
     expect(secretsOf(files, files)).toEqual([]);
   });
 });
+
+describe('secretsOf, beyond values files', () => {
+  it('reads helm.values text, helm.parameters and literal environment values', () => {
+    const app = `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: a}
+spec:
+  source:
+    helm:
+      values: "auth:\\n  password: x\\n"
+      parameters: [{name: db.password, value: y}]
+`;
+    const dep = `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: d}
+spec:
+  template:
+    spec:
+      containers: [{name: c, env: [{name: DB_PASSWORD, value: hunter2}]}]
+`;
+    const found = secretsOf([
+      { path: 'apps/a.yaml', content: app },
+      { path: 'resources/d/d.yaml', content: dep },
+    ]);
+    expect(found.some(f => f.includes('auth.password'))).toBe(true);
+    expect(found.some(f => f.includes('db.password'))).toBe(true);
+    expect(found.some(f => f.includes('DB_PASSWORD'))).toBe(true);
+  });
+});

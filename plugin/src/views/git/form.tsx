@@ -47,6 +47,8 @@ const TOKEN_HELP: Record<Provider, string> = {
 const urlProblem = (u: string): string | null =>
   !u
     ? 'Give its address.'
+    : /^https?:\/\/[^/]*@/.test(u)
+    ? 'Leave the user and password out of the address: give them below, where they stay in a Secret.'
     : /^(https?:\/\/[^\s/]+\/\S+|ssh:\/\/\S+|git@[^\s:]+:\S+)$/.test(u)
     ? null
     : 'An address such as https://host/owner/repository.git or git@host:owner/repository.git.';

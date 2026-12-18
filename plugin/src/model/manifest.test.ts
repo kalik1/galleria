@@ -1,4 +1,4 @@
-import { manifestChanges } from './manifest';
+import { manifestChanges, shownObject } from './manifest';
 
 const dep = (r: number) =>
   `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: a}\nspec: {replicas: ${r}}\n`;
@@ -27,5 +27,24 @@ describe('manifestChanges', () => {
 
   it('says nothing when nothing changes', () => {
     expect(manifestChanges(dep(1), dep(1))).toEqual([]);
+  });
+});
+
+describe('shownObject', () => {
+  it('hides every value of a Secret and leaves other objects alone', () => {
+    const s = {
+      kind: 'Secret',
+      metadata: { name: 'db' },
+      data: { pw: 'aHVudGVyMg==' },
+      stringData: { u: 'me' },
+    };
+    expect(shownObject(s as any)).toEqual({
+      ...s,
+      data: { pw: '(hidden)' },
+      stringData: { u: '(hidden)' },
+    });
+    expect(s.data.pw).toBe('aHVudGVyMg==');
+    const c = { kind: 'ConfigMap', metadata: { name: 'c' }, data: { a: '1' } };
+    expect(shownObject(c as any)).toBe(c);
   });
 });

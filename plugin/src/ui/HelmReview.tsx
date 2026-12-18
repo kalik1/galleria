@@ -14,7 +14,7 @@ import { useTokens } from './useTokens';
 
 const WORDS = { new: 'New', gone: 'Deleted', changed: 'Changed' };
 
-function Changes({ list, note }: { list: ObjectChange[]; note?: string }) {
+export function Changes({ list, note }: { list: ObjectChange[]; note?: string }) {
   const t = useTokens();
   return (
     <Box sx={{ display: 'grid', gap: 1.5 }}>

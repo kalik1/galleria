@@ -24,7 +24,7 @@ import {
 } from '../../model/argo';
 import { branchOf, forgeUrl } from '../../model/git';
 import { Installed, trackedBy } from '../../model/installed';
-import { parseManifest } from '../../model/manifest';
+import { manifestChanges, parseManifest } from '../../model/manifest';
 import { packageOf } from '../../model/olm';
 import { Obj } from '../../model/types';
 import { appHref, gitHref, hrefFor, packageHref } from '../../shell/nav';
@@ -35,6 +35,7 @@ import { previewChange } from '../../ui/ChangeDialog';
 import { CodeView, Diff } from '../../ui/Code';
 import { DataTable } from '../../ui/DataTable';
 import { confirm, openDialog } from '../../ui/dialogs';
+import { Changes } from '../../ui/HelmReview';
 import {
   Action,
   Band,
@@ -574,7 +575,17 @@ function ArgoHistory({ i }: { i: Installed }) {
         ...(target
           ? ['The repository still says the newer version: revert the commit there too.']
           : []),
+        ...(i.managedBy?.kind === 'argo'
+          ? [
+              `${i.managedBy.name} writes this application and may put the newer version back: roll back there, or in its repository.`,
+            ]
+          : []),
       ],
+      option: {
+        label: 'Delete what the newer version added',
+        help: 'Off: objects only the newer version has stay. On: Argo CD deletes them, with the data on their volumes.',
+        initial: false,
+      },
     });
     if (!r) return;
     await runTask(
@@ -585,7 +596,7 @@ function ArgoHistory({ i }: { i: Installed }) {
       },
       async () => {
         if (auto) await patchApplication(app, { spec: { syncPolicy: { automated: null } } });
-        await patchApplication(app, rollbackPatch('', h));
+        await patchApplication(app, rollbackPatch('', h, !!r.option));
       },
       () => 'Argo CD is on it'
     ).catch(() => undefined);
@@ -859,12 +870,8 @@ function RevisionDialog({
             <Box component="h3" sx={{ m: 0, fontSize: '1rem' }}>
               Objects
             </Box>
-            <Diff
-              before={a.data[0].manifest}
-              after={a.data[1].manifest}
-              label="Manifests"
-              empty="The same objects."
-            />
+            {/* Object by object, Secret values hidden. */}
+            <Changes list={manifestChanges(a.data[0].manifest, a.data[1].manifest)} />
           </>
         )}
       </DialogContent>

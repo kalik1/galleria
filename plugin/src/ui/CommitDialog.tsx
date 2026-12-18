@@ -53,6 +53,10 @@ export interface CommitOptions {
   argo?: { namespace: string; applications: Obj[] };
   /** Runs after a commit to the branch (not after a pull request). */
   after?: () => Promise<void>;
+  /** The commit deletes files: it never creates the root that would deploy the rest, and after runs without one. */
+  removal?: boolean;
+  /** What after does, said when the commit is a pull request and the user does it after the merge. */
+  afterWords?: string;
   onDone?: (r: CommitResult) => void;
 }
 
@@ -93,9 +97,11 @@ function CommitDialog({
   const [message, setMessage] = React.useState<string | undefined>(o.message);
   const [mode, setMode] = React.useState<'Direct' | 'PullRequest'>(o.target.spec.mode ?? 'Direct');
   const [result, setResult] = React.useState<CommitResult | null>(null);
+  /** Committed, but a step after it failed: the commit stays, only the step is tried again. */
+  const [rest, setRest] = React.useState<{ done: CommitResult; error: string } | null>(null);
   const name = o.target.metadata.name;
   const root = o.argo ? findRoot(o.target, o.argo.applications) : null;
-  const [deploy, setDeploy] = React.useState(true);
+  const [deploy, setDeploy] = React.useState(!o.removal);
   const needsRoot = !!o.argo && !root;
   const canPr = (o.target.spec.provider ?? 'Generic') !== 'Generic';
 
@@ -130,9 +136,26 @@ function CommitDialog({
   );
   const [known, setKnown] = React.useState(false);
 
+  // What runs after a commit to the branch: deploy, then the flow's own step.
+  // Nothing deploys a commit without a root, so the step waits for one.
+  const deploys = !!root || (needsRoot && deploy);
+  const followUp = async () => {
+    if (o.argo && root) await refreshApplication(root).catch(() => undefined);
+    else if (o.argo && deploy)
+      await kpost(
+        objPath(`${G.argo}/v1alpha1`, 'applications', undefined, o.argo.namespace),
+        rootApplication(o.target, o.argo.namespace)
+      ).catch(e => {
+        if (e?.status !== 409) throw e; // already there
+      });
+    refetch('applications');
+    if (o.after && (deploys || o.removal)) await o.after();
+  };
+
   const commit = async () => {
     setBusy(true);
     setError(null);
+    let done: CommitResult | null = null;
     try {
       const r = await runTask(
         {
@@ -141,24 +164,15 @@ function CommitDialog({
           detail: `${mode === 'Direct' ? 'commit to' : 'pull request for'} ${
             o.target.spec.url
           } ${branchOf(o.target)}`,
-          untilFrom: () => (mode === 'Direct' && (root || deploy) ? o.until : undefined),
+          untilFrom: () => (mode === 'Direct' && (deploys || o.removal) ? o.until : undefined),
         },
         async () => {
-          const done = await commitTree(name, {
+          done = await commitTree(name, {
             message: (message ?? '').trim() || o.message,
             mode,
             changes,
           });
-          if (mode === 'Direct') {
-            if (o.argo && root) await refreshApplication(root).catch(() => undefined);
-            else if (o.argo && deploy)
-              await kpost(
-                objPath(`${G.argo}/v1alpha1`, 'applications', undefined, o.argo.namespace),
-                rootApplication(o.target, o.argo.namespace)
-              );
-            refetch('applications');
-            if (o.after) await o.after();
-          }
+          if (mode === 'Direct' && !done.unchanged) await followUp();
           return done;
         },
         x =>
@@ -174,10 +188,30 @@ function CommitDialog({
       else onClose(r);
     } catch (e) {
       const m = (e as Error).message;
-      if (/changed (meanwhile|in the repository)|moved|Changed meanwhile/i.test(m)) {
+      if (done) {
+        o.onDone?.(done);
+        setRest({ done, error: m });
+      } else if (/changed (meanwhile|in the repository)|moved|Changed meanwhile/i.test(m)) {
         setMoved(true);
+        setKnown(false);
         read();
       } else setError(m);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const again = async () => {
+    if (!rest) return;
+    setBusy(true);
+    try {
+      await runTask(
+        { title: `${o.title}: what follows the commit`, target: { kind: 'GitTarget', name } },
+        followUp
+      );
+      onClose(rest.done);
+    } catch (e) {
+      setRest({ ...rest, error: (e as Error).message });
     } finally {
       setBusy(false);
     }
@@ -186,7 +220,7 @@ function CommitDialog({
   return (
     <Dialog
       open
-      onClose={() => !busy && onClose(result)}
+      onClose={() => !busy && onClose(rest?.done ?? result)}
       maxWidth="md"
       fullWidth
       aria-labelledby="galleria-commit-title"
@@ -195,10 +229,22 @@ function CommitDialog({
         {o.title}
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {result ? (
+        {rest ? (
+          <Notice
+            tone="warn"
+            title={`Committed ${(rest.done.sha ?? '').slice(0, 7)}, but what follows failed`}
+          >
+            {rest.error} The commit stays in the branch: try the rest again, or do it yourself.
+          </Notice>
+        ) : result ? (
           <Notice tone="ok" title="The pull request is open">
             Nothing changes in the cluster until it is merged.{' '}
             <Ext href={result.pullRequest as string}>Open it</Ext>
+            {o.afterWords && (
+              <Box component="p" sx={{ mb: 0 }}>
+                Then it is up to you: {o.afterWords}
+              </Box>
+            )}
           </Notice>
         ) : (
           <>
@@ -305,7 +351,7 @@ function CommitDialog({
                     />
                   </>
                 )}
-                {needsRoot && mode === 'Direct' && (
+                {needsRoot && mode === 'Direct' && !o.removal && (
                   <Box
                     component="label"
                     sx={{
@@ -341,10 +387,15 @@ function CommitDialog({
         )}
       </DialogContent>
       <DialogActions>
-        <Action variant="text" onClick={() => onClose(result)} disabled={busy}>
-          {result || (tree && !changes.length) ? 'Close' : 'Cancel'}
+        <Action variant="text" onClick={() => onClose(rest?.done ?? result)} disabled={busy}>
+          {result || rest || (tree && !changes.length) ? 'Close' : 'Cancel'}
         </Action>
-        {!result && changes.length > 0 && (
+        {rest && (
+          <Action variant="contained" onClick={again} disabled={busy}>
+            Try the rest again
+          </Action>
+        )}
+        {!result && !rest && changes.length > 0 && (
           <Action
             variant="contained"
             color={o.danger ? 'error' : 'primary'}

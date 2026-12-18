@@ -318,6 +318,11 @@ function hideValues(
   return c;
 }
 
+/** An object to show: a Secret's values are replaced by "(hidden)". */
+export function shownObject(o: Obj): Obj {
+  return hideValues(o, undefined, 'after') as Obj;
+}
+
 /** What a release's next manifest changes, object by object. */
 export function manifestChanges(before: string, after: string): ObjectChange[] {
   const key = (o: Obj) =>

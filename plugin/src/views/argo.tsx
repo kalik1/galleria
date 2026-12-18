@@ -17,6 +17,7 @@ import {
   REPO_LABEL,
   repositoryOf,
   repositorySecret,
+  withoutCredentials,
   withPolicy,
 } from '../model/argo';
 import { nameProblem } from '../model/chartRef';
@@ -907,7 +908,7 @@ function Repositories({ argo }: { argo: ArgoEnv }) {
   const a = useAsk(`repositories ${argo.namespace}`, () =>
     kget<{ items: Obj[] }>(objPath('v1', 'secrets', undefined, argo.namespace), {
       labelSelector: `${REPO_LABEL} in (repository,repo-creds)`,
-    })
+    }).then(l => ({ ...l, items: (l.items ?? []).map(withoutCredentials) }))
   );
   const can = useCan({ verb: 'create', group: '', resource: 'secrets', namespace: argo.namespace });
   const no = can ? null : `Your role does not allow writing Secrets in ${argo.namespace}`;
@@ -999,7 +1000,15 @@ function Repositories({ argo }: { argo: ArgoEnv }) {
                     previewChange({
                       title: `Remove the repository ${x.r.name}`,
                       op: 'delete',
-                      before: { ...x.s, apiVersion: 'v1', kind: 'Secret' },
+                      before: {
+                        apiVersion: 'v1',
+                        kind: 'Secret',
+                        metadata: {
+                          name: x.s.metadata.name,
+                          namespace: x.s.metadata.namespace,
+                          labels: x.s.metadata.labels,
+                        },
+                      },
                       danger: true,
                       action: 'Remove',
                       consequences: [

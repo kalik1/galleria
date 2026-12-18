@@ -17,6 +17,7 @@ import {
   adoptRelease,
   appFile,
   applicationFiles,
+  findRoot,
   GitFile,
   GitTarget,
   intoGit,
@@ -29,7 +30,7 @@ import {
 import { Installed } from '../model/installed';
 import { pendingPlan } from '../model/olm';
 import { ANN, G, Obj } from '../model/types';
-import { dumpValues } from '../model/values';
+import { dumpValues, secretsIn } from '../model/values';
 import { previewChange } from './ChangeDialog';
 import { CommitOptions, previewCommit } from './CommitDialog';
 import { confirm } from './dialogs';
@@ -68,6 +69,14 @@ export const argoContext = (namespace: string): NonNullable<CommitOptions['argo'
   namespace,
   applications: feedNow('applications').items,
 });
+
+/**
+ * Whether a commit that deletes a file removes what it made here: only a
+ * root Application with automated pruning does.
+ */
+export function gitPrunes(target: GitTarget): boolean {
+  return !!findRoot(target, feedNow('applications').items)?.spec?.syncPolicy?.automated?.prune;
+}
 
 /** Where an application's files are, when its GitTarget is connected here. */
 export function targetOf(i: Installed, targets: GitTarget[]): GitTarget | undefined {
@@ -217,7 +226,8 @@ export async function removeApplication(
       namespace: app.metadata.namespace ?? '',
       name: app.metadata.name,
     };
-    const target = targetOf(i, targets);
+    // The root has no file of its own: it is deleted here, not in Git.
+    const target = i.root ? undefined : targetOf(i, targets);
     const cascades = (app.metadata.finalizers ?? []).some(f => f.startsWith(FINALIZER));
     if (target) {
       const own = [
@@ -236,10 +246,18 @@ export async function removeApplication(
         message: title,
         action: 'Commit and remove',
         danger: true,
+        removal: true,
+        after: gitPrunes(target)
+          ? undefined
+          : () => applyChange('delete', app).then(() => undefined),
         consequences: [
-          cascades
-            ? 'Argo CD deletes the application and what it created once the files are gone from the branch.'
-            : 'Argo CD forgets the application once the files are gone from the branch. Its objects keep running: delete them, or their namespace, yourself.',
+          gitPrunes(target)
+            ? cascades
+              ? 'Argo CD deletes the application and what it created once the files are gone from the branch.'
+              : 'Argo CD forgets the application once the files are gone from the branch. Its objects keep running: delete them, or their namespace, yourself.'
+            : `Nothing here prunes what this repository deploys, so Galleria deletes the Application after the commit${
+                cascades ? ', and Argo CD what it created' : '; its objects keep running'
+              }.`,
           namespaceStays(i.namespace),
           'The history of the repository keeps them: reverting the commit brings the application back, not its data.',
         ],
@@ -254,7 +272,9 @@ export async function removeApplication(
       confirm: 'Remove',
       typeToConfirm: i.name,
       consequences: [
-        `Argo CD forgets ${i.name}.`,
+        i.root
+          ? `This is what deploys the repository: with its objects deleted, every application and operator it deployed goes with it.`
+          : `Argo CD forgets ${i.name}.`,
         'With its objects deleted, data on volumes it created goes too.',
         namespaceStays(i.namespace),
       ],
@@ -265,20 +285,18 @@ export async function removeApplication(
       },
     });
     if (!r) return false;
-    const before =
-      r.option === cascades
-        ? app
-        : await patchApplication(app, {
-            metadata: {
-              finalizers: r.option
-                ? [...(app.metadata.finalizers ?? []), FINALIZER]
-                : (app.metadata.finalizers ?? []).filter(f => !f.startsWith(FINALIZER)),
-            },
-          });
+    // The cascade finalizer changes with the delete, on Apply only: a
+    // cancelled preview leaves the application as it was.
+    const finalizers = r.option
+      ? [...(app.metadata.finalizers ?? []), FINALIZER]
+      : (app.metadata.finalizers ?? []).filter(f => !f.startsWith(FINALIZER));
+    const marked = { ...app, metadata: { ...app.metadata, finalizers } };
     return previewChange({
       title,
       op: 'delete',
-      before,
+      before: r.option === cascades ? app : marked,
+      others:
+        r.option === cascades ? [] : [{ op: 'update', before: app, after: marked, when: 'before' }],
       danger: true,
       action: 'Remove',
       until: gone,
@@ -334,10 +352,12 @@ async function removeOperator(
       message: title,
       consequences,
       files: () => ({ write: [], remove: [operatorFile(target, i.name)] }),
+      removal: true,
       argo: argoContext(argoNamespace),
       until: { type: 'gone', kind: 'Subscription', namespace: i.namespace, name: i.name },
       // OLM leaves the version running without its Subscription: it goes once Argo CD has deleted that.
       after: async () => {
+        if (!gitPrunes(target)) await applyChange('delete', sub);
         for (let n = 0; csv && n < 40; n++) {
           await new Promise(ok => window.setTimeout(ok, 3000));
           const left = await kget(pathOf(sub)).then(
@@ -349,7 +369,14 @@ async function removeOperator(
             return;
           }
         }
+        if (csv)
+          throw new Error(
+            `The subscription is still there after two minutes, so ${csv.metadata.name} keeps running. Delete it in Operators once Argo CD has removed the subscription.`
+          );
       },
+      afterWords: csv
+        ? `Once Argo CD has removed the subscription, delete the version that keeps running, ${csv.metadata.name}, in Operators.`
+        : undefined,
     });
     return !!r;
   }
@@ -408,12 +435,38 @@ export async function rollback(i: Installed, revision: number): Promise<boolean>
   return true;
 }
 
+/**
+ * Waits until Argo CD has the application and has synced it: a release is
+ * handed over only then, never left with no manager.
+ */
+async function argoHasIt(namespace: string, name: string, tries = 60): Promise<void> {
+  for (let n = 0; n < tries; n++) {
+    const app = await kget<Obj>(
+      objPath(`${G.argo}/v1alpha1`, 'applications', name, namespace)
+    ).catch(() => null);
+    if (app?.status?.sync?.status === 'Synced') return;
+    await new Promise(ok => window.setTimeout(ok, 5000));
+  }
+  throw new Error(
+    `Argo CD has not synced ${name} within five minutes, so Helm still keeps the release. Once Argo CD shows it Synced, choose Save to Git or Hand over again.`
+  );
+}
+
+/** Forgets a release once Argo CD has its application. */
+async function forgetRelease(i: Installed, argoNamespace: string) {
+  await argoHasIt(argoNamespace, i.name);
+  await uninstallRelease(i.namespace, i.name, true);
+  wrote('Release');
+}
+
 export interface Saved {
   files: GitFile[];
   consequences: string[];
   until?: CommitOptions['until'];
   /** After the commit: Helm forgets a release Argo CD takes over. */
   after?: () => Promise<void>;
+  /** What after does, for a pull request, where it is left to the user. */
+  afterWords?: string;
 }
 
 /** An application of the cluster as the files that keep it in Git; null with the reason when it cannot be. */
@@ -478,6 +531,10 @@ export async function filesOf(
             spec: { source: null, sources: intoGit(app, target).spec.sources },
           });
       },
+      afterWords:
+        app.spec?.source && i.chart
+          ? `After the merge, remove spec.source from the Application ${app.metadata.name}: Argo CD adds the new sources beside it.`
+          : undefined,
     };
   }
   if (i.engine !== 'helm' || !i.chart?.repoURL)
@@ -503,10 +560,8 @@ export async function filesOf(
       'Then Helm forgets the release, so that only one of the two manages it. Its objects are not deleted.',
     ],
     until: { type: 'argo', namespace: argoNamespace, name: i.name },
-    after: async () => {
-      await uninstallRelease(i.namespace, i.name, true);
-      wrote('Release');
-    },
+    after: () => forgetRelease(i, argoNamespace),
+    afterWords: `After the merge, once Argo CD shows ${i.name} Synced, remove the Helm release here with its objects kept, so that only Argo CD manages them.`,
   };
 }
 
@@ -546,6 +601,10 @@ export async function saveToGit(
     after: async () => {
       for (const s of saved) await s.after?.();
     },
+    afterWords: saved
+      .map(s => s.afterWords)
+      .filter(Boolean)
+      .join(' '),
   });
   return !!r;
 }
@@ -560,14 +619,21 @@ export async function handToArgo(i: Installed, argoNamespace: string): Promise<b
     null,
     values
   );
+  const open = secretsIn(values ?? {});
   const ok = await previewChange({
     title: `Hand ${i.title} over to Argo CD`,
     op: 'create',
     after: app,
     action: 'Hand it over',
+    warning: open.length
+      ? `The values hold what looks like secrets (${open.join(
+          ', '
+        )}). In the Application anyone who may read Applications reads them, where Helm kept them in a Secret.`
+      : undefined,
     consequences: [
       'Argo CD takes over the objects the release has: same names, same chart, same values.',
-      'Then Helm forgets the release. Its objects are not deleted.',
+      'Once Argo CD has synced it, Helm forgets the release. Its objects are not deleted.',
+      'A chart that keeps generated passwords by looking up its own Secret makes new ones under Argo CD: set them in the values first.',
     ],
     until: { type: 'argo', namespace: argoNamespace, name: i.name },
   });
@@ -578,7 +644,7 @@ export async function handToArgo(i: Installed, argoNamespace: string): Promise<b
         target: { kind: 'Release', namespace: i.namespace, name: i.name },
         detail: `drop the Helm record of ${i.namespace}/${i.name}`,
       },
-      () => uninstallRelease(i.namespace, i.name, true).finally(() => wrote('Release'))
+      () => forgetRelease(i, argoNamespace)
     ).catch(() => undefined);
   return ok;
 }

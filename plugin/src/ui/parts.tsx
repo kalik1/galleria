@@ -16,7 +16,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { pathOf } from '../api/apply';
 import { errorText, kget } from '../api/client';
 import { cleanForDiff } from '../model/diff';
-import { asksOf, parseManifest } from '../model/manifest';
+import { asksOf, parseManifest, shownObject } from '../model/manifest';
 import { StoreItem } from '../model/packages';
 import { Tone } from '../model/tone';
 import { Obj } from '../model/types';
@@ -273,7 +273,9 @@ export function ManifestObjects({ manifest }: { manifest: string }) {
           </summary>
           <Box sx={{ pt: 1 }}>
             <CodeView
-              text={list.map(o => yaml.dump(o, { noRefs: true, lineWidth: 120 })).join('---\n')}
+              text={list
+                .map(o => yaml.dump(shownObject(o), { noRefs: true, lineWidth: 120 }))
+                .join('---\n')}
               label={`${kind} objects`}
               maxHeight={360}
             />

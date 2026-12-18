@@ -766,7 +766,13 @@ function SaveObjects({ target }: { target: GitTarget }) {
   const rows = a.data?.mine ?? [];
   const sel = picked ?? new Set(rows.map(key));
   const n = name ?? ns;
-  const bad = nameProblem(n);
+  const apps = useFeed('applications').items;
+  // An application of that name would be replaced: in Git, and by the root in the cluster.
+  const bad =
+    nameProblem(n) ||
+    (apps.some(x => x.metadata.name === n)
+      ? `An application named ${n} exists already: saving would replace it. Give another name.`
+      : null);
   return (
     <Panel title="Plain objects of a namespace">
       <Box sx={{ fontSize: t.type.body, color: t.muted, mb: 1, maxWidth: '80ch' }}>
