@@ -2,10 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/endpoints/request"
 
 	"github.com/kalik1/galleria/hub/internal/releases"
 )
@@ -32,6 +37,22 @@ func TestReleasesAreReadableAndNotCollected(t *testing.T) {
 	for _, r := range Resources() {
 		if slices.Contains(r.Verbs, "delete") || slices.Contains(r.Verbs, "deletecollection") {
 			t.Errorf("%s announces %v", r.Name, r.Verbs)
+		}
+	}
+}
+
+// Catalogs, charts and repositories are cluster-scoped: under a namespace
+// path, which a RoleBinding authorizes, the hub does not serve them.
+func TestClusterResourcesAreNotServedInANamespace(t *testing.T) {
+	a := &API{}
+	for _, res := range []string{"catalogs", "charts", "repositories"} {
+		r := httptest.NewRequest(http.MethodPost, "/apis/hub.galleria.magesgate.com/v1alpha1/namespaces/team-a/"+res+"/prod", strings.NewReader("{}"))
+		ctx := request.WithRequestInfo(r.Context(), &request.RequestInfo{IsResourceRequest: true, Verb: "create", Namespace: "team-a", Resource: res, Name: "prod"})
+		ctx = request.WithUser(ctx, &user.DefaultInfo{Name: "tenant"})
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r.WithContext(ctx))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s under a namespace: %d %s", res, w.Code, w.Body)
 		}
 	}
 }

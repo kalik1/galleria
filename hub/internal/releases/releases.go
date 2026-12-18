@@ -29,6 +29,7 @@ import (
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
 )
 
@@ -158,10 +159,24 @@ func (e *Engine) ListAllowed(ctx context.Context, u user.Info) (out []Summary, p
 	if cerr != nil {
 		return nil, false, cerr
 	}
-	nss, cerr := cs.CoreV1().Namespaces().List(ctx, metav1.ListOptions{Limit: maxNamespaces})
-	if cerr != nil {
-		return nil, false, err
+	var names []string
+	opts := metav1.ListOptions{Limit: 500}
+	for {
+		nss, cerr := cs.CoreV1().Namespaces().List(ctx, opts)
+		if cerr != nil {
+			return nil, false, cerr
+		}
+		for _, n := range nss.Items {
+			names = append(names, n.Name)
+		}
+		if opts.Continue = nss.Continue; opts.Continue == "" || len(names) >= maxNamespaces {
+			break
+		}
 	}
+	if len(names) > maxNamespaces {
+		names = names[:maxNamespaces]
+	}
+	e.forget()
 	var (
 		mu sync.Mutex
 		wg sync.WaitGroup
@@ -169,12 +184,12 @@ func (e *Engine) ListAllowed(ctx context.Context, u user.Info) (out []Summary, p
 	slots := make(chan struct{}, 8)
 	out = []Summary{}
 	who := u.GetName() + "\x00" + strings.Join(u.GetGroups(), "\x00") + "\x00"
-	for _, n := range nss.Items {
-		if t, ok := e.denied.Load(who + n.Name); ok {
+	for _, n := range names {
+		if t, ok := e.denied.Load(who + n); ok {
 			if time.Now().Before(t.(time.Time)) {
 				continue
 			}
-			e.denied.Delete(who + n.Name)
+			e.denied.Delete(who + n)
 		}
 		wg.Add(1)
 		slots <- struct{}{}
@@ -182,18 +197,34 @@ func (e *Engine) ListAllowed(ctx context.Context, u user.Info) (out []Summary, p
 			defer func() { <-slots; wg.Done() }()
 			l, err := e.List(u, ns)
 			if err != nil {
-				// Not a namespace of theirs: the list is polled, so ask again in a minute.
-				e.denied.Store(who+ns, time.Now().Add(time.Minute))
+				if apierrors.IsForbidden(cause(err)) {
+					// Not a namespace of theirs: the list is polled, so ask again in a minute.
+					e.denied.Store(who+ns, time.Now().Add(time.Minute))
+				} else {
+					klog.V(2).InfoS("Listing releases", "namespace", ns, "err", err)
+				}
 				return
 			}
 			mu.Lock()
 			out = append(out, l...)
 			mu.Unlock()
-		}(n.Name)
+		}(n)
 	}
 	wg.Wait()
 	byName(out)
 	return out, true, nil
+}
+
+// forget drops the refusals that expired, so the map does not grow with
+// every user and namespace ever seen.
+func (e *Engine) forget() {
+	now := time.Now()
+	e.denied.Range(func(k, v any) bool {
+		if now.After(v.(time.Time)) {
+			e.denied.Delete(k)
+		}
+		return true
+	})
 }
 
 // cause unwraps to the API server's own answer: Helm wraps it with words.

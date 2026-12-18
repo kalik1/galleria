@@ -54,6 +54,13 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, notFound())
 		return
 	}
+	// Catalogs, charts and repositories are cluster-scoped. The API server
+	// still proxies .../namespaces/<ns>/<resource> and authorizes it in that
+	// namespace: a RoleBinding there must not reach them.
+	if info.Namespace != "" && info.Resource != "releases" {
+		writeError(w, notFound())
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	var (
 		out any
@@ -401,6 +408,16 @@ func (a *API) releases(r *http.Request, info *request.RequestInfo, u user.Info) 
 		}
 		if info.Verb == "update" {
 			c.Name = name
+		} else if name != "" && name != c.Name {
+			// RBAC checked the name in the path.
+			return nil, apierrors.NewBadRequest("the name in the path and in the body differ")
+		}
+		if q.Has("dryRun") {
+			// kubectl --dry-run=server: nothing is changed.
+			c.DryRun = true
+			if c.Rollback > 0 {
+				return nil, apierrors.NewBadRequest("a rollback cannot be tried as a dry run")
+			}
 		}
 		if c.Name == "" {
 			return nil, apierrors.NewBadRequest("a release needs a name")
@@ -437,6 +454,9 @@ func (a *API) releases(r *http.Request, info *request.RequestInfo, u user.Info) 
 	case "delete":
 		if ns == "" || name == "" {
 			return nil, notFound()
+		}
+		if q.Has("dryRun") {
+			return nil, apierrors.NewBadRequest("an uninstall cannot be tried as a dry run")
 		}
 		keep := q.Get("keepResources") == "true"
 		klog.InfoS("Removing a release", "user", u.GetName(), "release", ns+"/"+name, "keepResources", keep)

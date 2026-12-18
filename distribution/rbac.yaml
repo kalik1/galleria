@@ -3,10 +3,13 @@
 # CD and OLM objects are written as the user).
 #
 #   galleria-viewer      the store, what is installed, Argo CD, OLM, sources
-#   galleria-installer   + reads any chart, installs with Helm (bind it in a
-#                        namespace, with edit or admin there, to keep a user
-#                        to that namespace), reads and commits to Git targets
-#   galleria-admin       + sources, Git targets, Argo CD and OLM objects
+#   galleria-installer   + reads any chart, installs with Helm. Charts are
+#                        cluster-scoped: bind it with a ClusterRoleBinding.
+#                        To keep a user to one namespace, give them edit or
+#                        admin there only: Helm runs as the user, so their
+#                        installs land nowhere else.
+#   galleria-admin       + sources, Git targets and commits to them, Argo CD
+#                        and OLM objects
 #
 # Two of these reach far. Committing to a repository Argo CD deploys from is
 # deploying with Argo CD's rights; so is creating an Application. Both are

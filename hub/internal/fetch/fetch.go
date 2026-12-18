@@ -30,9 +30,23 @@ type Options struct {
 // ErrAddress is the refusal of an address.
 var ErrAddress = errors.New("the hub does not connect to loopback, link-local or unspecified addresses")
 
+// metadata are cloud metadata and host services that are not link-local.
+// Private ranges stay allowed: in-cluster forges and chart repositories
+// live there.
+var metadata = []netip.Addr{
+	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
+	netip.MustParseAddr("168.63.129.16"),   // Azure WireServer
+	netip.MustParseAddr("fd00:ec2::254"),   // AWS, IPv6
+}
+
 // Allowed reports whether the hub may dial ip.
 func Allowed(ip netip.Addr) bool {
 	ip = ip.Unmap()
+	for _, m := range metadata {
+		if ip == m {
+			return false
+		}
+	}
 	return ip.IsValid() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() &&
 		!ip.IsInterfaceLocalMulticast() && !ip.IsMulticast() && !ip.IsUnspecified()
 }

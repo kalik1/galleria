@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY,newApplication } from './argo';
+import { DEFAULT_POLICY, newApplication } from './argo';
 import {
   applicationFiles,
   compare,

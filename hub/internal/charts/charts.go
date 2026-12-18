@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -73,7 +74,25 @@ type Client struct {
 
 	mu      sync.Mutex
 	indexes map[string]*cachedIndex
+	loading singleflight.Group
 }
+
+// heavy bounds what can take tens of megabytes or seconds of CPU at once:
+// index downloads, chart pulls and renders. More wait their turn.
+var heavy = make(chan struct{}, 3)
+
+func acquire(ctx context.Context) (func(), error) {
+	select {
+	case heavy <- struct{}{}:
+		return func() { <-heavy }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// minRefresh is how often an index is read again on request: a refresh
+// right after another reuses its answer.
+const minRefresh = time.Minute
 
 type cachedIndex struct {
 	at    time.Time
@@ -128,9 +147,23 @@ func (c *Client) Index(ctx context.Context, source, repoURL string, refresh bool
 	if err != nil {
 		return nil, err
 	}
-	if hit != nil && !refresh && time.Since(hit.at) < indexTTL {
+	if hit != nil && time.Since(hit.at) < indexTTL && (!refresh || time.Since(hit.at) < minRefresh) {
 		return hit.index, nil
 	}
+	// One download per index, however many ask for it at once.
+	v, err, _ := c.loading.Do(key, func() (any, error) { return c.download(ctx, key, repoURL, a) })
+	if err != nil {
+		return nil, err
+	}
+	return v.(*repo.IndexFile), nil
+}
+
+func (c *Client) download(ctx context.Context, key, repoURL string, a access) (*repo.IndexFile, error) {
+	release, err := acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	hc, err := fetch.Client(a.opts)
 	if err != nil {
 		return nil, err
@@ -302,6 +335,11 @@ func (c *Client) Load(ctx context.Context, r Ref) (*chart.Chart, error) {
 		if err != nil {
 			return nil, err
 		}
+		release, err := acquire(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		res, err := rc.Pull(ociRef(r)+":"+strings.ReplaceAll(r.Version, "+", "_"), registry.PullOptWithChart(true))
 		if err != nil {
 			return nil, fmt.Errorf("pulling the chart: %w", err)
@@ -484,6 +522,11 @@ func Render(ctx context.Context, ch *chart.Chart, o RenderOptions) (*Rendered, e
 	if o.Namespace == "" {
 		o.Namespace = "default"
 	}
+	release, err := acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	in := action.NewInstall(&action.Configuration{Log: func(string, ...any) {}})
 	in.DryRun, in.ClientOnly, in.Replace, in.IncludeCRDs = true, true, true, true
 	in.ReleaseName, in.Namespace = o.Release, o.Namespace

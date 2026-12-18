@@ -45,7 +45,9 @@ const (
 const (
 	maxFile  = 1 << 20
 	maxFiles = 500
-	depth    = 50
+	// maxRead is what one read of a target returns at most: the rest is listed as skipped.
+	maxRead = 32 << 20
+	depth   = 50
 )
 
 // ErrConflict means that a file changed in Git since the caller read it.
@@ -295,11 +297,12 @@ func (s *Service) Read(ctx context.Context, name string) (*Tree, error) {
 		return nil, err
 	}
 	prefix := clean(se.target.Spec.Path)
+	var total int64
 	err = tree.Files().ForEach(func(f *object.File) error {
 		if prefix != "" && !strings.HasPrefix(f.Name, prefix+"/") {
 			return nil
 		}
-		if len(out.Files) >= maxFiles || f.Size > maxFile {
+		if len(out.Files) >= maxFiles || f.Size > maxFile || total+f.Size > maxRead {
 			out.Skipped = append(out.Skipped, f.Name)
 			return nil
 		}
@@ -311,6 +314,7 @@ func (s *Service) Read(ctx context.Context, name string) (*Tree, error) {
 		if err != nil {
 			return err
 		}
+		total += f.Size
 		out.Files = append(out.Files, File{Path: f.Name, Content: c})
 		return nil
 	})
@@ -349,9 +353,17 @@ func (s *Service) Commit(ctx context.Context, name, author string, req CommitReq
 	if err != nil {
 		return nil, err
 	}
-	mode := req.Mode
-	if mode == "" {
-		mode = se.target.Spec.Mode
+	// A target that asks for review is never committed to directly: a
+	// request may choose a pull request on a direct target, not the reverse.
+	mode := se.target.Spec.Mode
+	switch req.Mode {
+	case "", mode:
+	case ModePullRequest:
+		mode = ModePullRequest
+	case ModeDirect:
+		return nil, fmt.Errorf("%s takes changes as pull requests only", se.target.Name)
+	default:
+		return nil, fmt.Errorf("unknown mode %q", req.Mode)
 	}
 	if se.empty {
 		// There is nothing to open a pull request against.
@@ -440,7 +452,8 @@ func (s *Service) Commit(ctx context.Context, name, author string, req CommitReq
 		RemoteName: "origin", Auth: se.auth, RefSpecs: []config.RefSpec{config.RefSpec(ref + ":" + ref)},
 		InsecureSkipTLS: se.target.Spec.InsecureSkipTLSVerify, CABundle: se.ca,
 	}); err != nil {
-		if strings.Contains(err.Error(), "non-fast-forward") {
+		// In a shallow clone a branch that moved meanwhile shows as a missing object.
+		if strings.Contains(err.Error(), "non-fast-forward") || errors.Is(err, plumbing.ErrObjectNotFound) {
 			return nil, fmt.Errorf("the branch %s moved meanwhile: %w", branch, ErrConflict)
 		}
 		return nil, fmt.Errorf("pushing the commit: %w", plain(err))
@@ -561,7 +574,18 @@ func forgeOf(se *session) (*forge, error) {
 		return nil, errors.New("the target's provider is Generic, which has no pull requests")
 	}
 	f.client, err = fetch.Client(fetch.Options{CABundle: se.ca, Insecure: spec.InsecureSkipTLSVerify, Timeout: 20 * time.Second})
-	return f, err
+	if err != nil {
+		return nil, err
+	}
+	// net/http forwards custom headers (GitLab's PRIVATE-TOKEN) on a
+	// redirect to another host: follow none that leaves the forge.
+	f.client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || r.URL.Host != via[0].URL.Host || r.URL.Scheme != via[0].URL.Scheme {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	return f, nil
 }
 
 func (f *forge) do(ctx context.Context, method, query string, body, into any) error {

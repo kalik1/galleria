@@ -106,7 +106,14 @@ func (r *Reader) Source(ctx context.Context, name string) (*Source, error) {
 		return nil, err
 	}
 	s := &Source{Name: name}
-	return s, decodeSpec(u.Object, &s.Spec)
+	if err := decodeSpec(u.Object, &s.Spec); err != nil {
+		return nil, err
+	}
+	if s.Spec.Disabled {
+		// Turned off: neither its charts nor its credentials are used.
+		return nil, fmt.Errorf("the source %s is turned off", name)
+	}
+	return s, nil
 }
 
 // Target reads one GitTarget, with its defaults.

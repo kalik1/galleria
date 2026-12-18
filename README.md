@@ -102,7 +102,7 @@ Argo CD and OLM objects are written as you.
 | Role | Gives |
 |---|---|
 | `galleria-viewer` | The store, what is installed, Argo CD and OLM objects, sources and Git targets (never a Secret) |
-| `galleria-installer` | + renders any chart and installs with Helm. Bind it with `edit` in a namespace to keep someone to it |
+| `galleria-installer` | + renders any chart and installs with Helm. Bind it cluster-wide (charts are cluster-scoped) and give `edit` in one namespace only to keep someone to it: Helm runs as them |
 | `galleria-admin` | + sources, Git targets (reading and committing), Argo CD and OLM objects. Committing to a repository Argo CD deploys from is deploying with Argo CD's rights |
 | `galleria-credentials` | Writes the credentials of sources and Git targets in the hub's namespace; never reads them |
 

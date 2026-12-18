@@ -158,6 +158,15 @@ func TestPullRequest(t *testing.T) {
 	if len(tree.Pulls) != 1 || tree.Pulls[0].Number != 4 || tree.Pulls[0].Author != "alice" {
 		t.Errorf("pulls = %+v %s", tree.Pulls, tree.PullsError)
 	}
+	// A target that asks for review is never committed to directly.
+	for _, mode := range []string{ModeDirect, "direct", "x"} {
+		if _, err := s.Commit(context.Background(), "lab", "alice", CommitRequest{Message: "Sneak", Mode: mode, Changes: []Change{{Path: "b.yaml", Content: p("b: 1\n")}}}); err == nil {
+			t.Errorf("mode %q was accepted", mode)
+		}
+	}
+	if got := sh(t, bare, "git", "log", "--format=%s", "main"); got != "first" {
+		t.Errorf("main moved: %s", got)
+	}
 }
 
 func TestEmptyRepository(t *testing.T) {
