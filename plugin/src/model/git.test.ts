@@ -1,3 +1,4 @@
+import { DEFAULT_POLICY,newApplication } from './argo';
 import {
   applicationFiles,
   compare,
@@ -9,7 +10,6 @@ import {
   secretsOf,
   withoutDefaults,
 } from './git';
-import { newApplication, DEFAULT_POLICY } from './argo';
 
 const t: GitTarget = {
   apiVersion: 'galleria.magesgate.com/v1alpha1',
