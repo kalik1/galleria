@@ -12,9 +12,25 @@ export function ownerOf(o: Obj, list: Installed[]): Installed | null {
   }
   const release = a['meta.helm.sh/release-name'];
   if (release) {
-    const i = list.find(x => x.engine === 'helm' && x.name === release && x.namespace === a['meta.helm.sh/release-namespace']);
+    const i = list.find(
+      x =>
+        x.engine === 'helm' &&
+        x.name === release &&
+        x.namespace === a['meta.helm.sh/release-namespace']
+    );
     if (i) return i;
   }
-  const csv = o.metadata.labels?.['olm.owner'] ?? o.metadata.ownerReferences?.find(r => r.kind === 'ClusterServiceVersion')?.name;
-  return (csv && list.find(x => x.engine === 'olm' && x.namespace === (o.metadata.labels?.['olm.owner.namespace'] ?? o.metadata.namespace) && x.obj?.status?.installedCSV === csv)) || null;
+  const csv =
+    o.metadata.labels?.['olm.owner'] ??
+    o.metadata.ownerReferences?.find(r => r.kind === 'ClusterServiceVersion')?.name;
+  return (
+    (csv &&
+      list.find(
+        x =>
+          x.engine === 'olm' &&
+          x.namespace === (o.metadata.labels?.['olm.owner.namespace'] ?? o.metadata.namespace) &&
+          x.obj?.status?.installedCSV === csv
+      )) ||
+    null
+  );
 }

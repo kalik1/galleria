@@ -20,7 +20,19 @@ import type { Engine } from '../model/installed';
 export const ROUTE_NAME = 'galleria';
 export const ROUTE_PATH = '/apps/:view?/:a?/:b?/:c?';
 
-export const VIEWS = ['store', 'package', 'install', 'installed', 'updates', 'git', 'argo', 'operators', 'sources', 'activity', 'setup'] as const;
+export const VIEWS = [
+  'store',
+  'package',
+  'install',
+  'installed',
+  'updates',
+  'git',
+  'argo',
+  'operators',
+  'sources',
+  'activity',
+  'setup',
+] as const;
 export type View = (typeof VIEWS)[number];
 
 export interface ViewProps {
@@ -46,8 +58,14 @@ export function hrefFor(view: View, a?: string, b?: string, c?: string, query?: 
   } catch {
     base = '/apps';
   }
-  const url = `${base}${['view', 'a', 'b', 'c'].filter(k => params[k]).map(k => `/${params[k]}`).join('')}`;
-  const q = Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][];
+  const url = `${base}${['view', 'a', 'b', 'c']
+    .filter(k => params[k])
+    .map(k => `/${params[k]}`)
+    .join('')}`;
+  const q = Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== '') as [
+    string,
+    string
+  ][];
   return q.length ? `${url}?${new URLSearchParams(q).toString()}` : url;
 }
 
@@ -86,10 +104,14 @@ export function useNav(): Nav {
   };
 }
 
-export const appHref = (engine: Engine, ns: string, name: string, tab?: string) => hrefFor('installed', engine, ns || '-', name, tab ? { tab } : undefined);
-export const packageHref = (r: [string, string, string], q?: Query) => hrefFor('package', r[0], r[1], r[2], q);
-export const installHref = (r: [string, string, string], q?: Query) => hrefFor('install', r[0], r[1], r[2], q);
-export const gitHref = (target: string, tab?: string) => hrefFor('git', target, undefined, undefined, tab ? { tab } : undefined);
+export const appHref = (engine: Engine, ns: string, name: string, tab?: string) =>
+  hrefFor('installed', engine, ns || '-', name, tab ? { tab } : undefined);
+export const packageHref = (r: [string, string, string], q?: Query) =>
+  hrefFor('package', r[0], r[1], r[2], q);
+export const installHref = (r: [string, string, string], q?: Query) =>
+  hrefFor('install', r[0], r[1], r[2], q);
+export const gitHref = (target: string, tab?: string) =>
+  hrefFor('git', target, undefined, undefined, tab ? { tab } : undefined);
 
 /** A Headlamp route's URL, or null when nothing registers it. */
 export function headlampUrl(route: string, params: Record<string, string> = {}): string | null {
@@ -135,9 +157,22 @@ const HEADLAMP_ROUTES: Record<string, string> = {
 };
 
 /** Headlamp's own page of an object, when it has one. */
-export function objectUrl(o: { kind?: string; name?: string; namespace?: string; group?: string; plural?: string; version?: string }): string | null {
+export function objectUrl(o: {
+  kind?: string;
+  name?: string;
+  namespace?: string;
+  group?: string;
+  plural?: string;
+  version?: string;
+}): string | null {
   const r = HEADLAMP_ROUTES[o.kind ?? ''];
-  if (r && o.name) return headlampUrl(r, { name: o.name, ...(o.namespace ? { namespace: o.namespace } : {}) });
-  if (o.plural && o.group && o.name) return headlampUrl('customresource', { crd: `${o.plural}.${o.group}`, namespace: o.namespace || '-', crName: o.name });
+  if (r && o.name)
+    return headlampUrl(r, { name: o.name, ...(o.namespace ? { namespace: o.namespace } : {}) });
+  if (o.plural && o.group && o.name)
+    return headlampUrl('customresource', {
+      crd: `${o.plural}.${o.group}`,
+      namespace: o.namespace || '-',
+      crName: o.name,
+    });
   return null;
 }

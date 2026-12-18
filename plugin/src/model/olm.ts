@@ -58,20 +58,31 @@ export function packageOf(pm: Obj): OperatorPackage {
     provider: def?.desc?.provider?.name || st.provider?.name,
     defaultChannel: def?.name ?? '',
     channels,
-    categories: String(a.categories ?? '').split(',').map((s: string) => s.trim()).filter(Boolean),
+    categories: String(a.categories ?? '')
+      .split(',')
+      .map((s: string) => s.trim())
+      .filter(Boolean),
     capability: a.capabilities,
     deprecated: st.deprecation?.message,
   };
 }
 
 function firstSentence(md?: string): string {
-  const line = (md ?? '').split('\n').map(l => l.trim()).find(l => l && !/^[#!\[<|-]/.test(l));
-  return (line ?? '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').slice(0, 240);
+  const line = (md ?? '')
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l && !/^[#!\[<|-]/.test(l));
+  return (line ?? '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .slice(0, 240);
 }
 
-export const modesOf = (c: Channel | undefined): InstallMode[] => (c?.desc?.installModes ?? []).filter((m: any) => m.supported).map((m: any) => m.type);
+export const modesOf = (c: Channel | undefined): InstallMode[] =>
+  (c?.desc?.installModes ?? []).filter((m: any) => m.supported).map((m: any) => m.type);
 
-export const packageIconPath = (p: OperatorPackage) => `/apis/${G.packages}/v1/namespaces/${p.catalogNamespace}/packagemanifests/${p.name}/icon`;
+export const packageIconPath = (p: OperatorPackage) =>
+  `/apis/${G.packages}/v1/namespaces/${p.catalogNamespace}/packagemanifests/${p.name}/icon`;
 
 export interface OperatorInstall {
   pkg: Pick<OperatorPackage, 'name' | 'catalog' | 'catalogNamespace'>;
@@ -89,19 +100,23 @@ export interface OperatorInstall {
 
 /** Why an OperatorGroup that is already there does not fit, in words. */
 export function groupConflict(groups: Obj[], watch: string[]): string | null {
-  if (groups.length > 1) return 'This namespace has more than one OperatorGroup: OLM installs nothing until only one is left.';
+  if (groups.length > 1)
+    return 'This namespace has more than one OperatorGroup: OLM installs nothing until only one is left.';
   if (!groups.length) return null;
   const t: string[] = [...(groups[0].spec?.targetNamespaces ?? [])].sort();
   const want = [...watch].sort();
   if (JSON.stringify(t) === JSON.stringify(want)) return null;
-  return `Its OperatorGroup ${groups[0].metadata.name} watches ${t.length ? t.join(', ') : 'all namespaces'}: choose the same, or another namespace.`;
+  return `Its OperatorGroup ${groups[0].metadata.name} watches ${
+    t.length ? t.join(', ') : 'all namespaces'
+  }: choose the same, or another namespace.`;
 }
 
 /** The objects an install writes, in order. */
 export function operatorObjects(i: OperatorInstall): Obj[] {
   const out: Obj[] = [];
   const labels = { 'app.kubernetes.io/managed-by': 'galleria' };
-  if (i.createNamespace) out.push({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: i.namespace, labels } });
+  if (i.createNamespace)
+    out.push({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: i.namespace, labels } });
   if (!i.existingGroup)
     out.push({
       apiVersion: `${G.olm}/v1`,
@@ -143,20 +158,44 @@ export function csvState(csv: Obj): State {
 /** The InstallPlan of a Subscription that waits for an approval. */
 export function pendingPlan(sub: Obj, plans: Obj[]): Obj | null {
   const ref = sub.status?.installPlanRef?.name;
-  const p = plans.find(x => x.metadata.namespace === sub.metadata.namespace && x.metadata.name === ref);
+  const p = plans.find(
+    x => x.metadata.namespace === sub.metadata.namespace && x.metadata.name === ref
+  );
   return p && p.spec?.approved === false && p.status?.phase === 'RequiresApproval' ? p : null;
 }
 
 export function subscriptionState(sub: Obj, csvs: Obj[], plans: Obj[]): State {
   if (sub.metadata.deletionTimestamp) return { tone: 'move', word: 'Being removed' };
-  const bad = (sub.status?.conditions ?? []).find((c: any) => c.status === 'True' && ['ResolutionFailed', 'BundleUnpackFailed', 'InstallPlanFailed', 'CatalogSourcesUnhealthy'].includes(c.type));
-  const csv = csvs.find(c => c.metadata.namespace === sub.metadata.namespace && c.metadata.name === (sub.status?.installedCSV ?? sub.status?.currentCSV));
+  const bad = (sub.status?.conditions ?? []).find(
+    (c: any) =>
+      c.status === 'True' &&
+      [
+        'ResolutionFailed',
+        'BundleUnpackFailed',
+        'InstallPlanFailed',
+        'CatalogSourcesUnhealthy',
+      ].includes(c.type)
+  );
+  const csv = csvs.find(
+    c =>
+      c.metadata.namespace === sub.metadata.namespace &&
+      c.metadata.name === (sub.status?.installedCSV ?? sub.status?.currentCSV)
+  );
   const plan = pendingPlan(sub, plans);
   if (csv && !plan) {
     const s = csvState(csv);
-    return s.tone === 'ok' && bad && bad.type !== 'CatalogSourcesUnhealthy' ? { tone: 'warn', word: 'Running, cannot update', reason: bad.message } : s;
+    return s.tone === 'ok' && bad && bad.type !== 'CatalogSourcesUnhealthy'
+      ? { tone: 'warn', word: 'Running, cannot update', reason: bad.message }
+      : s;
   }
-  if (plan) return csv ? { tone: 'warn', word: 'An update waits for approval', reason: (plan.spec?.clusterServiceVersionNames ?? []).join(', ') } : { tone: 'warn', word: 'Waits for approval' };
+  if (plan)
+    return csv
+      ? {
+          tone: 'warn',
+          word: 'An update waits for approval',
+          reason: (plan.spec?.clusterServiceVersionNames ?? []).join(', '),
+        }
+      : { tone: 'warn', word: 'Waits for approval' };
   if (bad) return { tone: 'err', word: 'Cannot be installed', reason: bad.message };
   return { tone: 'move', word: 'OLM is working on it' };
 }
@@ -169,11 +208,31 @@ export function csvAsObjects(desc: any, name: string): Obj[] {
   const install = desc?.install?.spec ?? {};
   const out: Obj[] = [];
   for (const [i, p] of (install.clusterPermissions ?? []).entries())
-    out.push({ apiVersion: 'rbac.authorization.k8s.io/v1', kind: 'ClusterRole', metadata: { name: `${p.serviceAccountName ?? name}${i ? `-${i}` : ''}` }, rules: p.rules });
-  for (const d of install.deployments ?? []) out.push({ apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name: d.name }, spec: d.spec });
+    out.push({
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'ClusterRole',
+      metadata: { name: `${p.serviceAccountName ?? name}${i ? `-${i}` : ''}` },
+      rules: p.rules,
+    });
+  for (const d of install.deployments ?? [])
+    out.push({
+      apiVersion: 'apps/v1',
+      kind: 'Deployment',
+      metadata: { name: d.name },
+      spec: d.spec,
+    });
   for (const c of desc?.customresourcedefinitions?.owned ?? [])
-    out.push({ apiVersion: 'apiextensions.k8s.io/v1', kind: 'CustomResourceDefinition', metadata: { name: c.name } });
-  for (const w of desc?.webhookdefinitions ?? []) out.push({ apiVersion: 'admissionregistration.k8s.io/v1', kind: 'ValidatingWebhookConfiguration', metadata: { name: w.generateName } });
+    out.push({
+      apiVersion: 'apiextensions.k8s.io/v1',
+      kind: 'CustomResourceDefinition',
+      metadata: { name: c.name },
+    });
+  for (const w of desc?.webhookdefinitions ?? [])
+    out.push({
+      apiVersion: 'admissionregistration.k8s.io/v1',
+      kind: 'ValidatingWebhookConfiguration',
+      metadata: { name: w.generateName },
+    });
   return out;
 }
 
@@ -204,13 +263,19 @@ export function operandsOf(desc: any, annotations?: Record<string, string>): Ope
       description: c.description ?? '',
       crd: c.name,
       version: c.version,
-      example: examples.find(e => e.kind === c.kind && e.apiVersion === `${group}/${c.version}`) ?? examples.find(e => e.kind === c.kind) ?? null,
+      example:
+        examples.find(e => e.kind === c.kind && e.apiVersion === `${group}/${c.version}`) ??
+        examples.find(e => e.kind === c.kind) ??
+        null,
     };
   });
 }
 
 /** A newer version in the Subscription's channel than the installed one. */
-export function operatorUpdate(sub: Obj, pkg: OperatorPackage | undefined): { version: string; csv: string } | null {
+export function operatorUpdate(
+  sub: Obj,
+  pkg: OperatorPackage | undefined
+): { version: string; csv: string } | null {
   const ch = pkg?.channels.find(c => c.name === sub.spec?.channel);
   const now = csvVersion(sub.status?.installedCSV);
   if (!ch || !now || !ch.version || compareVersions(ch.version, now) <= 0) return null;
@@ -232,15 +297,20 @@ export function catalogState(c: Obj): State {
 
 /* -------------------------------------------------------------- OLM v1 */
 
-const cond = (o: Obj, type: string) => (o.status?.conditions ?? []).find((c: any) => c.type === type);
+const cond = (o: Obj, type: string) =>
+  (o.status?.conditions ?? []).find((c: any) => c.type === type);
 
 export function extensionState(e: Obj): State {
   if (e.metadata.deletionTimestamp) return { tone: 'move', word: 'Being removed' };
   const inst = cond(e, 'Installed');
   const prog = cond(e, 'Progressing');
-  if (inst?.status === 'True') return prog?.reason === 'Retrying' ? { tone: 'warn', word: 'Installed, cannot update', reason: prog.message } : { tone: 'ok', word: 'Installed' };
+  if (inst?.status === 'True')
+    return prog?.reason === 'Retrying'
+      ? { tone: 'warn', word: 'Installed, cannot update', reason: prog.message }
+      : { tone: 'ok', word: 'Installed' };
   if (prog?.reason === 'Blocked') return { tone: 'err', word: 'Blocked', reason: prog.message };
-  if (prog?.reason === 'Retrying') return { tone: 'err', word: 'Cannot be installed', reason: prog.message };
+  if (prog?.reason === 'Retrying')
+    return { tone: 'err', word: 'Cannot be installed', reason: prog.message };
   return { tone: 'move', word: 'Installing', reason: prog?.message };
 }
 
@@ -249,21 +319,40 @@ export function clusterCatalogState(c: Obj): State {
   const s = cond(c, 'Serving');
   const p = cond(c, 'Progressing');
   if (s?.status === 'True') return { tone: 'ok', word: 'Ready' };
-  return p?.reason === 'Retrying' || p?.reason === 'Blocked' ? { tone: 'err', word: 'Cannot be read', reason: p.message } : { tone: 'move', word: 'Reading' };
+  return p?.reason === 'Retrying' || p?.reason === 'Blocked'
+    ? { tone: 'err', word: 'Cannot be read', reason: p.message }
+    : { tone: 'move', word: 'Reading' };
 }
 
 /** A ClusterExtension with the namespace and installer account OLM v1 asks for. The account is cluster-admin, and the preview says so. */
-export function extensionObjects(x: { name: string; pkg: string; namespace: string; version?: string; channel?: string; createNamespace: boolean }): Obj[] {
+export function extensionObjects(x: {
+  name: string;
+  pkg: string;
+  namespace: string;
+  version?: string;
+  channel?: string;
+  createNamespace: boolean;
+}): Obj[] {
   const sa = `${x.name}-installer`;
   const labels = { 'app.kubernetes.io/managed-by': 'galleria' };
   return [
-    ...(x.createNamespace ? [{ apiVersion: 'v1', kind: 'Namespace', metadata: { name: x.namespace, labels } }] : []),
-    { apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name: sa, namespace: x.namespace, labels } },
+    ...(x.createNamespace
+      ? [{ apiVersion: 'v1', kind: 'Namespace', metadata: { name: x.namespace, labels } }]
+      : []),
+    {
+      apiVersion: 'v1',
+      kind: 'ServiceAccount',
+      metadata: { name: sa, namespace: x.namespace, labels },
+    },
     {
       apiVersion: 'rbac.authorization.k8s.io/v1',
       kind: 'ClusterRoleBinding',
       metadata: { name: sa, labels },
-      roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: 'cluster-admin' },
+      roleRef: {
+        apiGroup: 'rbac.authorization.k8s.io',
+        kind: 'ClusterRole',
+        name: 'cluster-admin',
+      },
       subjects: [{ kind: 'ServiceAccount', name: sa, namespace: x.namespace }],
     } as Obj,
     {
@@ -273,7 +362,14 @@ export function extensionObjects(x: { name: string; pkg: string; namespace: stri
       spec: {
         namespace: x.namespace,
         serviceAccount: { name: sa },
-        source: { sourceType: 'Catalog', catalog: { packageName: x.pkg, ...(x.version ? { version: x.version } : {}), ...(x.channel ? { channels: [x.channel] } : {}) } },
+        source: {
+          sourceType: 'Catalog',
+          catalog: {
+            packageName: x.pkg,
+            ...(x.version ? { version: x.version } : {}),
+            ...(x.channel ? { channels: [x.channel] } : {}),
+          },
+        },
       },
     },
   ];

@@ -36,19 +36,47 @@ export function Page({
 }) {
   const t = useTokens();
   return (
-    <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, py: 2.5, maxWidth, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Box
+      sx={{
+        px: { xs: 1.5, sm: 2, md: 3 },
+        py: 2.5,
+        maxWidth,
+        mx: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+      }}
+    >
       {(title || actions) && (
         <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 2, flexWrap: 'wrap' }}>
           {/* The text takes the row; on a narrow screen the actions go under it instead of squeezing it. */}
           <Box sx={{ flex: '1 1 320px', minWidth: 0 }}>
             {title && (
-              <Typography component="h1" sx={{ fontSize: t.type.title, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+              <Typography
+                component="h1"
+                sx={{
+                  fontSize: t.type.title,
+                  fontWeight: 600,
+                  lineHeight: 1.3,
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 {title}
               </Typography>
             )}
-            {subtitle && <Typography sx={{ color: t.muted, fontSize: t.type.body, mt: 0.25, maxWidth: '75ch' }}>{subtitle}</Typography>}
+            {subtitle && (
+              <Typography
+                sx={{ color: t.muted, fontSize: t.type.body, mt: 0.25, maxWidth: '75ch' }}
+              >
+                {subtitle}
+              </Typography>
+            )}
           </Box>
-          {actions && <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>{actions}</Box>}
+          {actions && (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+              {actions}
+            </Box>
+          )}
         </Box>
       )}
       {children}
@@ -57,8 +85,30 @@ export function Page({
 }
 
 /** Responsive columns of panels (not a grid of identical cards: panels differ). */
-export function Columns({ min = 320, gap = 2, children, sx }: { min?: number; gap?: number; children: React.ReactNode; sx?: BoxProps['sx'] }) {
-  return <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))`, gap, alignItems: 'start', ...sx }}>{children}</Box>;
+export function Columns({
+  min = 320,
+  gap = 2,
+  children,
+  sx,
+}: {
+  min?: number;
+  gap?: number;
+  children: React.ReactNode;
+  sx?: BoxProps['sx'];
+}) {
+  return (
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))`,
+        gap,
+        alignItems: 'start',
+        ...sx,
+      }}
+    >
+      {children}
+    </Box>
+  );
 }
 
 /* ---------------------------------------------------------------- panel */
@@ -87,12 +137,34 @@ export function Panel({
     <Box
       component="section"
       id={id}
-      sx={{ border: `1px solid ${t.rule}`, borderRadius: `${t.radius.panel}px`, background: t.surface, minWidth: 0, display: 'flex', flexDirection: 'column', ...sx }}
+      sx={{
+        border: `1px solid ${t.rule}`,
+        borderRadius: `${t.radius.panel}px`,
+        background: t.surface,
+        minWidth: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        ...sx,
+      }}
     >
       {(title || actions) && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, minHeight: 44, borderBottom: `1px solid ${t.rule}`, flexWrap: 'wrap' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            px: 2,
+            minHeight: 44,
+            borderBottom: `1px solid ${t.rule}`,
+            flexWrap: 'wrap',
+          }}
+        >
           {icon && <Icon icon={icon} width={18} style={{ color: t.muted, flex: 'none' }} />}
-          <Typography component="h2" sx={{ fontSize: t.type.section, fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
+          <Typography
+            component="h2"
+            sx={{ fontSize: t.type.section, fontWeight: 600, flex: 1, minWidth: 0 }}
+            noWrap
+          >
             {title}
           </Typography>
           {actions}
@@ -105,7 +177,15 @@ export function Panel({
 }
 
 /** The iron band: the one loud element of a screen. Always dark, like the arcade's iron. */
-export function Band({ children, sx, label }: { children: React.ReactNode; sx?: BoxProps['sx']; label?: string }) {
+export function Band({
+  children,
+  sx,
+  label,
+}: {
+  children: React.ReactNode;
+  sx?: BoxProps['sx'];
+  label?: string;
+}) {
   const t = useTokens();
   return (
     <Box
@@ -129,12 +209,27 @@ export function Band({ children, sx, label }: { children: React.ReactNode; sx?: 
 
 /* ------------------------------------------------------- key/value rows */
 
-export function KV({ rows, labelWidth = 170, onBand }: { rows: ([React.ReactNode, React.ReactNode] | null | false)[]; labelWidth?: number; onBand?: boolean }) {
+export function KV({
+  rows,
+  labelWidth = 170,
+  onBand,
+}: {
+  rows: ([React.ReactNode, React.ReactNode] | null | false)[];
+  labelWidth?: number;
+  onBand?: boolean;
+}) {
   const t = useTokens();
   return (
     <Box
       component="dl"
-      sx={{ m: 0, display: 'grid', gridTemplateColumns: `minmax(100px, ${labelWidth}px) minmax(0, 1fr)`, columnGap: 2, rowGap: 0.75, fontSize: t.type.body }}
+      sx={{
+        m: 0,
+        display: 'grid',
+        gridTemplateColumns: `minmax(100px, ${labelWidth}px) minmax(0, 1fr)`,
+        columnGap: 2,
+        rowGap: 0.75,
+        fontSize: t.type.body,
+      }}
     >
       {rows
         .filter((r): r is [React.ReactNode, React.ReactNode] => !!r)
@@ -155,7 +250,17 @@ export function KV({ rows, labelWidth = 170, onBand }: { rows: ([React.ReactNode
 /* ------------------------------------------------------------- progress */
 
 /** A thin progress bar with a label; `pct` null draws an indeterminate dash. */
-export function Progress({ pct, label, width = '100%', tone = 'move' }: { pct: number | null | undefined; label?: string; width?: number | string; tone?: Tone }) {
+export function Progress({
+  pct,
+  label,
+  width = '100%',
+  tone = 'move',
+}: {
+  pct: number | null | undefined;
+  label?: string;
+  width?: number | string;
+  tone?: Tone;
+}) {
   const t = useTokens();
   const v = pct === null || pct === undefined ? null : Math.max(0, Math.min(100, pct));
   return (
@@ -165,9 +270,24 @@ export function Progress({ pct, label, width = '100%', tone = 'move' }: { pct: n
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={v === null ? undefined : Math.round(v)}
-      sx={{ width, height: 6, borderRadius: 1, background: t.meterTrack, overflow: 'hidden', display: 'inline-block', verticalAlign: 'middle' }}
+      sx={{
+        width,
+        height: 6,
+        borderRadius: 1,
+        background: t.meterTrack,
+        overflow: 'hidden',
+        display: 'inline-block',
+        verticalAlign: 'middle',
+      }}
     >
-      <Box sx={{ height: '100%', width: v === null ? '30%' : `${v}%`, background: STATE[tone], opacity: v === null ? 0.5 : 1 }} />
+      <Box
+        sx={{
+          height: '100%',
+          width: v === null ? '30%' : `${v}%`,
+          background: STATE[tone],
+          opacity: v === null ? 0.5 : 1,
+        }}
+      />
     </Box>
   );
 }
@@ -217,10 +337,16 @@ export function Notice({
         ...sx,
       }}
     >
-      <Icon icon={icon ?? NOTICE_ICON[tone]} width={18} style={{ color: stateText(tone, t.dark), flex: 'none', marginTop: 1 }} />
+      <Icon
+        icon={icon ?? NOTICE_ICON[tone]}
+        width={18}
+        style={{ color: stateText(tone, t.dark), flex: 'none', marginTop: 1 }}
+      />
       <Box sx={{ flex: 1, minWidth: 200 }}>
         {title && <Box sx={{ fontWeight: 600 }}>{title}</Box>}
-        {children && <Box sx={{ color: t.text, maxWidth: '75ch', '& p': { m: 0, mb: 0.5 } }}>{children}</Box>}
+        {children && (
+          <Box sx={{ color: t.text, maxWidth: '75ch', '& p': { m: 0, mb: 0.5 } }}>{children}</Box>
+        )}
       </Box>
       {action && <Box sx={{ flex: 'none', alignSelf: 'center' }}>{action}</Box>}
     </Box>
@@ -230,7 +356,13 @@ export function Notice({
 /* -------------------------------------------------------------- buttons */
 
 /** A button with an optional reason when disabled (shown as its tooltip). */
-export function Action({ icon, children, reason, disabled, ...rest }: ButtonProps & { icon?: string; reason?: string | null }) {
+export function Action({
+  icon,
+  children,
+  reason,
+  disabled,
+  ...rest
+}: ButtonProps & { icon?: string; reason?: string | null }) {
   const t = useTokens();
   const off = disabled || !!reason;
   const btn = (
@@ -248,7 +380,11 @@ export function Action({ icon, children, reason, disabled, ...rest }: ButtonProp
   // A disabled button takes no focus: the span does, so a keyboard user reads the reason too.
   return reason ? (
     <Tooltip title={reason}>
-      <Box component="span" tabIndex={0} sx={{ display: 'inline-flex', borderRadius: '4px', ...focusRing(t) }}>
+      <Box
+        component="span"
+        tabIndex={0}
+        sx={{ display: 'inline-flex', borderRadius: '4px', ...focusRing(t) }}
+      >
         {btn}
       </Box>
     </Tooltip>
@@ -258,7 +394,14 @@ export function Action({ icon, children, reason, disabled, ...rest }: ButtonProp
 }
 
 /** A button that is a link inside Headlamp (router navigation, opens in a new tab with a modifier). */
-export function LinkAction({ to, icon, children, variant = 'outlined', reason, ...rest }: ButtonProps & { to: string; icon?: string; reason?: string | null }) {
+export function LinkAction({
+  to,
+  icon,
+  children,
+  variant = 'outlined',
+  reason,
+  ...rest
+}: ButtonProps & { to: string; icon?: string; reason?: string | null }) {
   if (reason)
     return (
       <Action icon={icon} reason={reason} variant={variant} {...rest}>
@@ -298,7 +441,13 @@ export function IconAction({
   return (
     <Tooltip title={label}>
       <span>
-        <IconButton size="small" aria-label={label} onClick={onClick} disabled={disabled} sx={{ color }}>
+        <IconButton
+          size="small"
+          aria-label={label}
+          onClick={onClick}
+          disabled={disabled}
+          sx={{ color }}
+        >
           <Icon icon={icon} width={size} />
         </IconButton>
       </span>
@@ -307,10 +456,26 @@ export function IconAction({
 }
 
 /** A plain text link inside Headlamp. */
-export function RLink({ to, children, title, muted }: { to: string; children: React.ReactNode; title?: string; muted?: boolean }) {
+export function RLink({
+  to,
+  children,
+  title,
+  muted,
+}: {
+  to: string;
+  children: React.ReactNode;
+  title?: string;
+  muted?: boolean;
+}) {
   const t = useTokens();
   return (
-    <Link component={RouterLink} to={to} title={title} underline="hover" sx={{ color: muted ? t.muted : undefined, fontWeight: 500 }}>
+    <Link
+      component={RouterLink}
+      to={to}
+      title={title}
+      underline="hover"
+      sx={{ color: muted ? t.muted : undefined, fontWeight: 500 }}
+    >
       {children}
     </Link>
   );
@@ -319,7 +484,19 @@ export function RLink({ to, children, title, muted }: { to: string; children: Re
 export function Toolbar({ children, sx }: { children: React.ReactNode; sx?: BoxProps['sx'] }) {
   const t = useTokens();
   return (
-    <Box role="toolbar" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 1.5, py: 1, borderBottom: `1px solid ${t.rule}`, ...sx }}>
+    <Box
+      role="toolbar"
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 1,
+        px: 1.5,
+        py: 1,
+        borderBottom: `1px solid ${t.rule}`,
+        ...sx,
+      }}
+    >
       {children}
     </Box>
   );
@@ -327,18 +504,45 @@ export function Toolbar({ children, sx }: { children: React.ReactNode; sx?: BoxP
 
 /* ---------------------------------------------------------- empty state */
 
-export function Empty({ icon, title, children, action }: { icon: string; title: string; children?: React.ReactNode; action?: React.ReactNode }) {
+export function Empty({
+  icon,
+  title,
+  children,
+  action,
+}: {
+  icon: string;
+  title: string;
+  children?: React.ReactNode;
+  action?: React.ReactNode;
+}) {
   const t = useTokens();
   return (
-    <Box sx={{ py: 5, px: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 1 }}>
+    <Box
+      sx={{
+        py: 5,
+        px: 3,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        textAlign: 'center',
+        gap: 1,
+      }}
+    >
       <Icon icon={icon} width={34} style={{ color: t.muted, opacity: 0.8 }} />
       <Typography sx={{ fontWeight: 600, fontSize: t.type.section }}>{title}</Typography>
       {children && (
-        <Typography component="div" sx={{ color: t.muted, fontSize: t.type.body, maxWidth: '65ch' }}>
+        <Typography
+          component="div"
+          sx={{ color: t.muted, fontSize: t.type.body, maxWidth: '65ch' }}
+        >
           {children}
         </Typography>
       )}
-      {action && <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>{action}</Box>}
+      {action && (
+        <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {action}
+        </Box>
+      )}
     </Box>
   );
 }
@@ -346,16 +550,39 @@ export function Empty({ icon, title, children, action }: { icon: string; title: 
 /* -------------------------------------------------------- identifiers */
 
 /** A Kubernetes identifier (a release, namespace or chart name). */
-export function Mono({ children, muted, title }: { children: React.ReactNode; muted?: boolean; title?: string }) {
+export function Mono({
+  children,
+  muted,
+  title,
+}: {
+  children: React.ReactNode;
+  muted?: boolean;
+  title?: string;
+}) {
   const t = useTokens();
   return (
-    <Box component="code" title={title} sx={{ fontFamily: t.font.mono, fontSize: '0.92em', color: muted ? t.muted : 'inherit', overflowWrap: 'anywhere' }}>
+    <Box
+      component="code"
+      title={title}
+      sx={{
+        fontFamily: t.font.mono,
+        fontSize: '0.92em',
+        color: muted ? t.muted : 'inherit',
+        overflowWrap: 'anywhere',
+      }}
+    >
       {children}
     </Box>
   );
 }
 
-export function SectionTitle({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
+export function SectionTitle({
+  children,
+  actions,
+}: {
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
   const t = useTokens();
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, flexWrap: 'wrap' }}>
@@ -374,7 +601,14 @@ export function When({ at, now = Date.now() }: { at?: string | number | null; no
   if (isNaN(d.getTime())) return <>—</>;
   const s = Math.round((now - d.getTime()) / 1000);
   const abs = Math.abs(s);
-  const span = abs < 60 ? `${abs} s` : abs < 3600 ? `${Math.floor(abs / 60)} min` : abs < 172800 ? `${Math.floor(abs / 3600)} h` : `${Math.floor(abs / 86400)} d`;
+  const span =
+    abs < 60
+      ? `${abs} s`
+      : abs < 3600
+      ? `${Math.floor(abs / 60)} min`
+      : abs < 172800
+      ? `${Math.floor(abs / 3600)} h`
+      : `${Math.floor(abs / 86400)} d`;
   const txt = abs < 30 ? 'just now' : s >= 0 ? `${span} ago` : `in ${span}`;
   return <span title={d.toLocaleString()}>{txt}</span>;
 }

@@ -17,7 +17,18 @@ import { LinkAction, RLink } from '../ui/kit';
 import { StateLabel } from '../ui/Mark';
 import { useTokens } from '../ui/useTokens';
 
-const KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'CronJob', 'Job', 'Service', 'Ingress', 'ConfigMap', 'PersistentVolumeClaim', 'ServiceAccount'];
+const KINDS = [
+  'Deployment',
+  'StatefulSet',
+  'DaemonSet',
+  'CronJob',
+  'Job',
+  'Service',
+  'Ingress',
+  'ConfigMap',
+  'PersistentVolumeClaim',
+  'ServiceAccount',
+];
 
 function Owner({ obj }: { obj: Obj }) {
   const t = useTokens();
@@ -25,13 +36,28 @@ function Owner({ obj }: { obj: Obj }) {
   if (!i) return null;
   return (
     <CommonComponents.SectionBox title="Application">
-      <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap', py: 1, fontSize: t.type.body }}>
+      <Box
+        sx={{
+          display: 'flex',
+          gap: 2,
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          py: 1,
+          fontSize: t.type.body,
+        }}
+      >
         <span>
-          Part of <RLink to={appHref(i.engine, i.objNamespace, i.name)}>{i.title}</RLink> {i.version}, kept by {ENGINE_WORDS[i.engine]}
+          Part of <RLink to={appHref(i.engine, i.objNamespace, i.name)}>{i.title}</RLink>{' '}
+          {i.version}, kept by {ENGINE_WORDS[i.engine]}
           {i.gitTarget ? ` from the repository ${i.gitTarget}` : ''}.
         </span>
         <StateLabel tone={i.state.tone}>{i.state.word}</StateLabel>
-        {(i.engine === 'argo' || i.gitTarget) && <Box sx={{ color: t.muted, fontSize: t.type.small, flexBasis: '100%' }}>A change made on this page is undone at the next sync: change the application's settings in Galleria.</Box>}
+        {(i.engine === 'argo' || i.gitTarget) && (
+          <Box sx={{ color: t.muted, fontSize: t.type.small, flexBasis: '100%' }}>
+            A change made on this page is undone at the next sync: change the application's settings
+            in Galleria.
+          </Box>
+        )}
       </Box>
     </CommonComponents.SectionBox>
   );
@@ -52,9 +78,14 @@ function InNamespace({ name }: { name: string }) {
             <StateLabel tone={i.state.tone}>{i.state.word}</StateLabel>
           </Box>
         ))}
-        {!list.length && <span style={{ color: t.muted }}>None installed here with Argo CD, Helm or OLM.</span>}
+        {!list.length && (
+          <span style={{ color: t.muted }}>None installed here with Argo CD, Helm or OLM.</span>
+        )}
         <Box>
-          <LinkAction to={hrefFor('store', undefined, undefined, undefined, { namespace: name })} icon="mdi:storefront-outline">
+          <LinkAction
+            to={hrefFor('store', undefined, undefined, undefined, { namespace: name })}
+            icon="mdi:storefront-outline"
+          >
             Open the store
           </LinkAction>
         </Box>

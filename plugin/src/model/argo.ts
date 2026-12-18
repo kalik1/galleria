@@ -15,7 +15,8 @@ export interface State {
   reason?: string;
 }
 
-export const sourcesOf = (app: Obj): any[] => app.spec?.sources ?? (app.spec?.source ? [app.spec.source] : []);
+export const sourcesOf = (app: Obj): any[] =>
+  app.spec?.sources ?? (app.spec?.source ? [app.spec.source] : []);
 
 /** The Helm chart an Application installs, if it does. */
 export function chartOf(app: Obj): ChartRef | null {
@@ -27,7 +28,9 @@ export function chartOf(app: Obj): ChartRef | null {
 }
 
 /** The Git repositories an Application reads. */
-export function gitSources(app: Obj): { repoURL: string; path?: string; revision?: string; ref?: string }[] {
+export function gitSources(
+  app: Obj
+): { repoURL: string; path?: string; revision?: string; ref?: string }[] {
   return sourcesOf(app)
     .filter(s => !s.chart)
     .map(s => ({ repoURL: s.repoURL, path: s.path, revision: s.targetRevision, ref: s.ref }));
@@ -48,11 +51,14 @@ export const SYNC: Record<string, State> = {
   Unknown: { tone: 'idle', word: 'Unknown' },
 };
 
-export const isAutomated = (app: Obj): boolean => !!app.spec?.syncPolicy?.automated && app.spec.syncPolicy.automated.enabled !== false;
+export const isAutomated = (app: Obj): boolean =>
+  !!app.spec?.syncPolicy?.automated && app.spec.syncPolicy.automated.enabled !== false;
 
 /** Argo CD's own errors about an Application (a chart not found, a manifest refused). */
 export function errorsOf(app: Obj): string[] {
-  return (app.status?.conditions ?? []).filter((c: any) => /Error$/.test(c.type)).map((c: any) => c.message);
+  return (app.status?.conditions ?? [])
+    .filter((c: any) => /Error$/.test(c.type))
+    .map((c: any) => c.message);
 }
 
 /** One state for an Application: what is wrong first, then what is moving. */
@@ -64,16 +70,23 @@ export function appState(app: Obj): State {
   const err = errorsOf(app)[0];
   if (err) return { tone: 'err', word: 'Argo CD reports an error', reason: err };
   if (op?.phase === 'Failed' || op?.phase === 'Error') {
-    if (st.sync?.status !== 'Synced') return { tone: 'err', word: 'Sync failed', reason: op.message };
+    if (st.sync?.status !== 'Synced')
+      return { tone: 'err', word: 'Sync failed', reason: op.message };
   }
   const health = HEALTH[st.health?.status] ?? HEALTH.Unknown;
   if (!st.sync?.status && !st.health?.status) return { tone: 'move', word: 'Waiting for Argo CD' };
-  if (health.tone === 'err') return { ...health, reason: st.health?.message ?? firstUnhealthy(app) };
+  if (health.tone === 'err')
+    return { ...health, reason: st.health?.message ?? firstUnhealthy(app) };
   if (st.sync?.status === 'OutOfSync') {
-    if (st.health?.status === 'Missing') return { tone: 'warn', word: isAutomated(app) ? 'Waiting for its first sync' : 'Not deployed yet' };
+    if (st.health?.status === 'Missing')
+      return {
+        tone: 'warn',
+        word: isAutomated(app) ? 'Waiting for its first sync' : 'Not deployed yet',
+      };
     return { ...SYNC.OutOfSync, reason: health.tone === 'move' ? health.word : undefined };
   }
-  if (st.sync?.status === 'Unknown') return { tone: 'warn', word: 'Cannot compare', reason: st.conditions?.[0]?.message };
+  if (st.sync?.status === 'Unknown')
+    return { tone: 'warn', word: 'Cannot compare', reason: st.conditions?.[0]?.message };
   return { ...health, reason: st.health?.message };
 }
 
@@ -94,7 +107,10 @@ export interface SyncChoice {
 
 /** The merge patch that starts a sync: Argo CD runs and then removes spec-less `operation`. */
 export function syncPatch(user: string, c: SyncChoice = {}): any {
-  const syncOptions = [...(c.replace ? ['Replace=true'] : []), ...(c.serverSide ? ['ServerSideApply=true'] : [])];
+  const syncOptions = [
+    ...(c.replace ? ['Replace=true'] : []),
+    ...(c.serverSide ? ['ServerSideApply=true'] : []),
+  ];
   return {
     operation: {
       initiatedBy: { username: user || 'galleria' },
@@ -112,7 +128,9 @@ export function syncPatch(user: string, c: SyncChoice = {}): any {
 }
 
 /** Asks Argo CD to compare again; hard also drops its manifest cache. */
-export const refreshPatch = (hard = false) => ({ metadata: { annotations: { 'argocd.argoproj.io/refresh': hard ? 'hard' : 'normal' } } });
+export const refreshPatch = (hard = false) => ({
+  metadata: { annotations: { 'argocd.argoproj.io/refresh': hard ? 'hard' : 'normal' } },
+});
 
 export const stopPatch = () => ({ status: { operationState: { phase: 'Terminating' } } });
 
@@ -139,11 +157,21 @@ export interface SyncPolicy {
   serverSide: boolean;
 }
 
-export const DEFAULT_POLICY: SyncPolicy = { automated: true, prune: true, selfHeal: true, serverSide: true };
+export const DEFAULT_POLICY: SyncPolicy = {
+  automated: true,
+  prune: true,
+  selfHeal: true,
+  serverSide: true,
+};
 
 export function policyOf(app: Obj): SyncPolicy {
   const p = app.spec?.syncPolicy ?? {};
-  return { automated: isAutomated(app), prune: !!p.automated?.prune, selfHeal: !!p.automated?.selfHeal, serverSide: (p.syncOptions ?? []).includes('ServerSideApply=true') };
+  return {
+    automated: isAutomated(app),
+    prune: !!p.automated?.prune,
+    selfHeal: !!p.automated?.selfHeal,
+    serverSide: (p.syncOptions ?? []).includes('ServerSideApply=true'),
+  };
 }
 
 export function withPolicy(app: Obj, p: SyncPolicy): Obj {
@@ -151,7 +179,13 @@ export function withPolicy(app: Obj, p: SyncPolicy): Obj {
   const opts = (prev.syncOptions ?? []).filter((o: string) => !o.startsWith('ServerSideApply='));
   if (p.serverSide) opts.push('ServerSideApply=true');
   const syncPolicy: any = { ...prev };
-  if (p.automated) syncPolicy.automated = { ...(prev.automated ?? {}), enabled: undefined, prune: p.prune, selfHeal: p.selfHeal };
+  if (p.automated)
+    syncPolicy.automated = {
+      ...(prev.automated ?? {}),
+      enabled: undefined,
+      prune: p.prune,
+      selfHeal: p.selfHeal,
+    };
   else delete syncPolicy.automated;
   if (syncPolicy.automated) delete syncPolicy.automated.enabled;
   if (opts.length) syncPolicy.syncOptions = opts;
@@ -183,7 +217,12 @@ export const FINALIZER = 'resources-finalizer.argocd.argoproj.io';
 export function newApplication(a: NewApp): Obj {
   const helm: any = { releaseName: a.name };
   if (a.skipCrds) helm.skipCrds = true;
-  const chart = { repoURL: argoRepo(a.chart), chart: a.chart.chart, targetRevision: a.chart.version, helm };
+  const chart = {
+    repoURL: argoRepo(a.chart),
+    chart: a.chart.chart,
+    targetRevision: a.chart.version,
+    helm,
+  };
   const annotations: Record<string, string> = {};
   if (a.package) annotations[ANN.package] = a.package;
   if (a.chart.source) annotations[ANN.source] = a.chart.source;
@@ -206,7 +245,14 @@ export function newApplication(a: NewApp): Obj {
     spec: {
       project: a.project ?? 'default',
       destination: { server: 'https://kubernetes.default.svc', namespace: a.namespace },
-      ...(a.git ? { sources: [chart, { repoURL: a.git.repoURL, targetRevision: a.git.branch, ref: 'values' }] } : { source: chart }),
+      ...(a.git
+        ? {
+            sources: [
+              chart,
+              { repoURL: a.git.repoURL, targetRevision: a.git.branch, ref: 'values' },
+            ],
+          }
+        : { source: chart }),
       syncPolicy: { syncOptions: a.createNamespace === false ? [] : ['CreateNamespace=true'] },
     },
   };
@@ -232,7 +278,11 @@ export function withChart(app: Obj, change: { version?: string; values?: string 
       if (change.values.trim()) helm.values = change.values;
       else delete helm.values;
     }
-    return { ...s, ...(change.version ? { targetRevision: change.version } : {}), ...(Object.keys(helm).length ? { helm } : {}) };
+    return {
+      ...s,
+      ...(change.version ? { targetRevision: change.version } : {}),
+      ...(Object.keys(helm).length ? { helm } : {}),
+    };
   };
   const spec = { ...app.spec };
   if (spec.sources) spec.sources = spec.sources.map(edit);
@@ -276,7 +326,15 @@ export function repositoryOf(s: Obj): ArgoRepository {
     type: b64(d.type) || 'git',
     url: b64(d.url),
     project: b64(d.project) || undefined,
-    auth: d.sshPrivateKey ? 'SSH key' : d.githubAppID ? 'GitHub App' : d.password || d.username ? 'User and password' : d.bearerToken ? 'Token' : 'None',
+    auth: d.sshPrivateKey
+      ? 'SSH key'
+      : d.githubAppID
+      ? 'GitHub App'
+      : d.password || d.username
+      ? 'User and password'
+      : d.bearerToken
+      ? 'Token'
+      : 'None',
     template: s.metadata.labels?.[REPO_LABEL] === 'repo-creds',
   };
 }
@@ -295,16 +353,27 @@ export interface NewRepository {
 
 /** The Secret Argo CD reads a repository from. */
 export function repositorySecret(r: NewRepository): Obj {
-  const stringData: Record<string, string> = { type: r.type, url: r.oci ? r.url.replace(/^oci:\/\//, '') : r.url, name: r.name };
+  const stringData: Record<string, string> = {
+    type: r.type,
+    url: r.oci ? r.url.replace(/^oci:\/\//, '') : r.url,
+    name: r.name,
+  };
   if (r.username) stringData.username = r.username;
   if (r.password) stringData.password = r.password;
-  if (r.sshPrivateKey) stringData.sshPrivateKey = r.sshPrivateKey.endsWith('\n') ? r.sshPrivateKey : `${r.sshPrivateKey}\n`;
+  if (r.sshPrivateKey)
+    stringData.sshPrivateKey = r.sshPrivateKey.endsWith('\n')
+      ? r.sshPrivateKey
+      : `${r.sshPrivateKey}\n`;
   if (r.insecure) stringData.insecure = 'true';
   if (r.oci) stringData.enableOCI = 'true';
   return {
     apiVersion: 'v1',
     kind: 'Secret',
-    metadata: { name: `galleria-${r.name}`, namespace: r.argoNamespace, labels: { [REPO_LABEL]: 'repository', 'app.kubernetes.io/managed-by': 'galleria' } },
+    metadata: {
+      name: `galleria-${r.name}`,
+      namespace: r.argoNamespace,
+      labels: { [REPO_LABEL]: 'repository', 'app.kubernetes.io/managed-by': 'galleria' },
+    },
     stringData,
   } as Obj;
 }

@@ -27,7 +27,15 @@ type Init = {
 };
 
 export async function kreq<T = any>(path: string, init: Init = {}): Promise<T> {
-  const { method = 'GET', body, contentType = 'application/json', json = true, query, timeout, signal } = init;
+  const {
+    method = 'GET',
+    body,
+    contentType = 'application/json',
+    json = true,
+    query,
+    timeout,
+    signal,
+  } = init;
   // Some subresources answer 406 to a strict "Accept: application/json":
   // stay lenient.
   const headers: Record<string, string> = { Accept: json ? 'application/json, */*' : '*/*' };
@@ -55,27 +63,61 @@ export async function ktext(path: string, query?: Record<string, string>): Promi
   return res.text();
 }
 
-export function kget<T = any>(path: string, query?: Record<string, string>, opts: { signal?: AbortSignal } = {}): Promise<T> {
+export function kget<T = any>(
+  path: string,
+  query?: Record<string, string>,
+  opts: { signal?: AbortSignal } = {}
+): Promise<T> {
   return kreq<T>(path, { query, signal: opts.signal });
 }
 
-export function kpost<T = any>(path: string, body: unknown, query?: Record<string, string>): Promise<T> {
+export function kpost<T = any>(
+  path: string,
+  body: unknown,
+  query?: Record<string, string>
+): Promise<T> {
   return kreq<T>(path, { method: 'POST', body, query });
 }
 
-export function kput<T = any>(path: string, body: unknown, query?: Record<string, string>): Promise<T> {
+export function kput<T = any>(
+  path: string,
+  body: unknown,
+  query?: Record<string, string>
+): Promise<T> {
   return kreq<T>(path, { method: 'PUT', body, query });
 }
 
-export function kmerge<T = any>(path: string, patch: unknown, query?: Record<string, string>): Promise<T> {
-  return kreq<T>(path, { method: 'PATCH', body: patch, contentType: 'application/merge-patch+json', query });
+export function kmerge<T = any>(
+  path: string,
+  patch: unknown,
+  query?: Record<string, string>
+): Promise<T> {
+  return kreq<T>(path, {
+    method: 'PATCH',
+    body: patch,
+    contentType: 'application/merge-patch+json',
+    query,
+  });
 }
 
-export function kjsonpatch<T = any>(path: string, ops: unknown[], query?: Record<string, string>): Promise<T> {
-  return kreq<T>(path, { method: 'PATCH', body: ops, contentType: 'application/json-patch+json', query });
+export function kjsonpatch<T = any>(
+  path: string,
+  ops: unknown[],
+  query?: Record<string, string>
+): Promise<T> {
+  return kreq<T>(path, {
+    method: 'PATCH',
+    body: ops,
+    contentType: 'application/json-patch+json',
+    query,
+  });
 }
 
-export function kdelete(path: string, body?: unknown, query?: Record<string, string>): Promise<unknown> {
+export function kdelete(
+  path: string,
+  body?: unknown,
+  query?: Record<string, string>
+): Promise<unknown> {
   return kreq(path, { method: 'DELETE', body, json: true, query });
 }
 
@@ -83,7 +125,12 @@ export function kdelete(path: string, body?: unknown, query?: Record<string, str
 export const DRY_RUN = { dryRun: 'All' } as const;
 
 /** API path of a namespaced or cluster object. */
-export function objPath(apiVersion: string, plural: string, name?: string, namespace?: string): string {
+export function objPath(
+  apiVersion: string,
+  plural: string,
+  name?: string,
+  namespace?: string
+): string {
   const base = apiVersion.includes('/') ? `/apis/${apiVersion}` : `/api/${apiVersion}`;
   const ns = namespace ? `/namespaces/${namespace}` : '';
   return `${base}${ns}/${plural}${name ? `/${name}` : ''}`;
@@ -95,6 +142,9 @@ export function errorText(err: unknown): string {
   const msg = e?.message ?? String(err);
   const detail = msg.includes(' - ') ? msg.split(' - ').slice(1).join(' - ') : msg;
   if (e?.status === 403) return `Not allowed: ${detail}`;
-  if (e?.status === 409) return /already exists/i.test(detail) ? `Already exists: ${detail}` : `Changed meanwhile: ${detail}`;
+  if (e?.status === 409)
+    return /already exists/i.test(detail)
+      ? `Already exists: ${detail}`
+      : `Changed meanwhile: ${detail}`;
   return detail || 'The request failed';
 }

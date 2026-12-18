@@ -15,7 +15,10 @@
  */
 
 /** How to undo an applied step, from the API server's answer to it, and the words for it ("put default: true back on minio-local"). */
-export type UndoOf<S, R> = (index: number, answer: R | undefined) => { step: S; words: string } | null;
+export type UndoOf<S, R> = (
+  index: number,
+  answer: R | undefined
+) => { step: S; words: string } | null;
 
 export interface Undone {
   index: number;
@@ -46,7 +49,12 @@ export class StepsRefused<R = unknown> extends Error {
  * every applied step's answer; on the first refusal, undoes the applied
  * steps that can be undone (newest first) and throws StepsRefused.
  */
-export async function runSteps<S, R>(steps: S[], done: Map<number, R>, write: (step: S, index: number) => Promise<R>, undoOf?: UndoOf<S, R>): Promise<Map<number, R>> {
+export async function runSteps<S, R>(
+  steps: S[],
+  done: Map<number, R>,
+  write: (step: S, index: number) => Promise<R>,
+  undoOf?: UndoOf<S, R>
+): Promise<Map<number, R>> {
   const answers = new Map(done);
   for (const [i, st] of steps.entries()) {
     if (answers.has(i)) continue;

@@ -34,9 +34,13 @@ export interface StoreItem {
   chart?: ChartRef;
 }
 
-export const titleOf = (name: string) => name.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
+export const titleOf = (name: string) =>
+  name.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
 
-export function fromArtifactHub(p: AhPackage, logo: (id?: string) => string | undefined): StoreItem {
+export function fromArtifactHub(
+  p: AhPackage,
+  logo: (id?: string) => string | undefined
+): StoreItem {
   const helm = p.repository.kind === 0;
   return {
     route: [helm ? 'helm' : 'olm', p.repository.name, p.normalized_name],
@@ -47,7 +51,11 @@ export function fromArtifactHub(p: AhPackage, logo: (id?: string) => string | un
     icon: logo(p.logo_image_id),
     version: p.version,
     appVersion: p.app_version,
-    publisher: p.repository.organization_display_name || p.repository.organization_name || p.repository.display_name || p.repository.name,
+    publisher:
+      p.repository.organization_display_name ||
+      p.repository.organization_name ||
+      p.repository.display_name ||
+      p.repository.name,
     from: 'Artifact Hub',
     official: p.official || p.repository.official,
     verified: p.repository.verified_publisher,
@@ -56,7 +64,9 @@ export function fromArtifactHub(p: AhPackage, logo: (id?: string) => string | un
     categories: p.category_display_name ? [p.category_display_name] : [],
     security: p.security_report_summary,
     updated: p.ts ? p.ts * 1000 : undefined,
-    chart: helm ? { repoURL: normalRepo(p.repository.url, p.name), chart: p.name, version: p.version } : undefined,
+    chart: helm
+      ? { repoURL: normalRepo(p.repository.url, p.name), chart: p.name, version: p.version }
+      : undefined,
   };
 }
 
@@ -75,7 +85,12 @@ export function fromHubEntry(e: HubEntry, sourceTitle: string): StoreItem {
     deprecated: e.deprecated,
     categories: e.keywords ?? [],
     updated: e.created ? Date.parse(e.created) || undefined : undefined,
-    chart: { repoURL: normalRepo(e.repoURL, e.name), chart: e.name, version: e.version, source: e.source },
+    chart: {
+      repoURL: normalRepo(e.repoURL, e.name),
+      chart: e.name,
+      version: e.version,
+      source: e.source,
+    },
   };
 }
 
@@ -85,13 +100,13 @@ export function fromOperator(p: OperatorPackage, iconPath: string): StoreItem {
     route: ['operator', p.catalog, p.name],
     kind: 'operator',
     name: p.name,
-    title: p.title,
+    title: p.title.replace(/^\[?deprecated\]?[:\s-]*/i, '') || p.title,
     description: p.description,
     iconPath,
     version: ch?.version ?? '',
     publisher: p.provider,
     from: p.catalogName,
-    deprecated: !!p.deprecated,
+    deprecated: !!p.deprecated || /^\[?deprecated\b/i.test(p.title),
     categories: p.categories,
   };
 }
@@ -114,11 +129,14 @@ export function score(i: StoreItem, text: string): number | null {
 }
 
 /** "critical 2, high 5" as one sentence; null when nobody scanned it. */
-export function securityWords(s?: Record<string, number>): { tone: 'ok' | 'warn' | 'err'; text: string } | null {
+export function securityWords(
+  s?: Record<string, number>
+): { tone: 'ok' | 'warn' | 'err'; text: string } | null {
   if (!s) return null;
   const c = s.critical ?? 0;
   const h = s.high ?? 0;
-  if (c) return { tone: 'err', text: `${c} critical${h ? ` and ${h} high` : ''} known vulnerabilities` };
+  if (c)
+    return { tone: 'err', text: `${c} critical${h ? ` and ${h} high` : ''} known vulnerabilities` };
   if (h) return { tone: 'warn', text: `${h} high known vulnerabilities` };
   return { tone: 'ok', text: 'No critical or high known vulnerability' };
 }

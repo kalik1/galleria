@@ -53,7 +53,9 @@ export function DataTable<T>({
   pageSize?: number;
 }) {
   const t = useTokens();
-  const [sort, setSort] = React.useState(initialSort ?? { id: columns.find(c => c.sort)?.id ?? '', dir: 'asc' as const });
+  const [sort, setSort] = React.useState(
+    initialSort ?? { id: columns.find(c => c.sort)?.id ?? '', dir: 'asc' as const }
+  );
   const ref = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(2000);
   React.useEffect(() => {
@@ -71,7 +73,10 @@ export function DataTable<T>({
     const out = [...rows].sort((a, b) => {
       const x = f(a);
       const y = f(b);
-      const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+      const r =
+        typeof x === 'number' && typeof y === 'number'
+          ? x - y
+          : String(x).localeCompare(String(y), undefined, { numeric: true });
       return sort.dir === 'asc' ? r : -r;
     });
     return out;
@@ -104,7 +109,13 @@ export function DataTable<T>({
       <Box
         component="table"
         aria-label={label}
-        sx={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5, ...tabular, tableLayout: 'auto' }}
+        sx={{
+          width: '100%',
+          borderCollapse: 'collapse',
+          fontSize: 13.5,
+          ...tabular,
+          tableLayout: 'auto',
+        }}
       >
         <Box component="thead">
           <Box component="tr" sx={{ borderBottom: `1px solid ${t.rule}` }}>
@@ -115,7 +126,12 @@ export function DataTable<T>({
                   checked={allOn}
                   indeterminate={!allOn && someOn}
                   onChange={() => onSelectedChange?.(allOn ? new Set() : new Set(shownKeys))}
-                  inputProps={{ 'aria-label': visible.length < sorted.length ? `Select the ${visible.length} rows shown` : 'Select all' }}
+                  inputProps={{
+                    'aria-label':
+                      visible.length < sorted.length
+                        ? `Select the ${visible.length} rows shown`
+                        : 'Select all',
+                  }}
                 />
               </Box>
             )}
@@ -141,7 +157,12 @@ export function DataTable<T>({
                   {c.sort ? (
                     <Box
                       component="button"
-                      onClick={() => setSort(s => ({ id: c.id, dir: s.id === c.id && s.dir === 'asc' ? 'desc' : 'asc' }))}
+                      onClick={() =>
+                        setSort(s => ({
+                          id: c.id,
+                          dir: s.id === c.id && s.dir === 'asc' ? 'desc' : 'asc',
+                        }))
+                      }
                       sx={{
                         all: 'unset',
                         cursor: 'pointer',
@@ -226,12 +247,28 @@ export function DataTable<T>({
       </Box>
       {sorted.length === 0 && empty}
       {visible.length < sorted.length && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 1.5, py: 1, fontSize: 13, color: t.muted }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            px: 1.5,
+            py: 1,
+            fontSize: 13,
+            color: t.muted,
+          }}
+        >
           Showing {visible.length} of {sorted.length}
           <Box
             component="button"
             onClick={() => setShowAll(true)}
-            sx={{ all: 'unset', cursor: 'pointer', color: t.accent, fontWeight: 600, '&:focus-visible': { outline: `2px solid ${t.focus}` } }}
+            sx={{
+              all: 'unset',
+              cursor: 'pointer',
+              color: t.accent,
+              fontWeight: 600,
+              '&:focus-visible': { outline: `2px solid ${t.focus}` },
+            }}
           >
             Show all {sorted.length}
           </Box>

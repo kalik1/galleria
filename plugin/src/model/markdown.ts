@@ -6,7 +6,10 @@ export interface Table {
 }
 
 function cells(line: string): string[] {
-  const s = line.trim().replace(/^\|/, '').replace(/([^\\])\|$/, '$1');
+  const s = line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/([^\\])\|$/, '$1');
   const out: string[] = [];
   let cur = '';
   let code = false;
@@ -42,8 +45,18 @@ export function splitMarkdown(text: string): (string | Table)[] {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const f = /^\s*(```+|~~~+)/.exec(l);
-    if (f) fence = fence === null ? f[1] : f[1][0] === fence[0] && f[1].length >= fence.length ? null : fence;
-    if (fence === null && !f && l.includes('|') && i + 1 < lines.length && lines[i + 1].includes('-') && RULE.test(lines[i + 1]) && cells(l).length === cells(lines[i + 1]).length) {
+    if (f)
+      fence =
+        fence === null ? f[1] : f[1][0] === fence[0] && f[1].length >= fence.length ? null : fence;
+    if (
+      fence === null &&
+      !f &&
+      l.includes('|') &&
+      i + 1 < lines.length &&
+      lines[i + 1].includes('-') &&
+      RULE.test(lines[i + 1]) &&
+      cells(l).length === cells(lines[i + 1]).length
+    ) {
       flush();
       const head = cells(l);
       const rows: string[][] = [];

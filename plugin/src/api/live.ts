@@ -14,9 +14,13 @@ export interface LiveCheck {
 }
 
 /** Kinds without a namespace, among those charts ship: a manifest does not say. */
-const CLUSTER = /^(Namespace|ClusterRole|ClusterRoleBinding|CustomResourceDefinition|PersistentVolume|StorageClass|IngressClass|PriorityClass|RuntimeClass|APIService|.*WebhookConfiguration|ValidatingAdmissionPolicy(Binding)?|ClusterIssuer|ClusterPolicy|GatewayClass|CSIDriver|Source|GitTarget)$/;
+const CLUSTER =
+  /^(Namespace|ClusterRole|ClusterRoleBinding|CustomResourceDefinition|PersistentVolume|StorageClass|IngressClass|PriorityClass|RuntimeClass|APIService|.*WebhookConfiguration|ValidatingAdmissionPolicy(Binding)?|ClusterIssuer|ClusterPolicy|GatewayClass|CSIDriver|Source|GitTarget)$/;
 
-export const inNamespace = (o: Obj, ns: string): Obj => (CLUSTER.test(o.kind ?? '') ? o : { ...o, metadata: { ...o.metadata, namespace: o.metadata.namespace ?? ns } });
+export const inNamespace = (o: Obj, ns: string): Obj =>
+  CLUSTER.test(o.kind ?? '')
+    ? o
+    : { ...o, metadata: { ...o.metadata, namespace: o.metadata.namespace ?? ns } };
 
 /** Reads every object, a few at a time, and says where each differs. */
 export async function checkLive(objects: Obj[], namespace: string): Promise<LiveCheck[]> {
@@ -34,11 +38,27 @@ export async function checkLive(objects: Obj[], namespace: string): Promise<Live
         if (want.kind === 'Secret') delete (rest as any).stringData;
         const drift = [
           ...driftOf(rest, live),
-          ...driftOf({ labels: metadata.labels ?? {} }, { labels: live.metadata.labels ?? {} }, 'metadata'),
+          ...driftOf(
+            { labels: metadata.labels ?? {} },
+            { labels: live.metadata.labels ?? {} },
+            'metadata'
+          ),
         ];
-        out[n] = { want, live, drift: want.kind === 'Secret' ? drift.map(d => ({ ...d, want: '(hidden)', live: '(hidden)' })) : drift };
+        out[n] = {
+          want,
+          live,
+          drift:
+            want.kind === 'Secret'
+              ? drift.map(d => ({ ...d, want: '(hidden)', live: '(hidden)' }))
+              : drift,
+        };
       } catch (e: any) {
-        out[n] = { want, live: null, drift: [], ...(e?.status === 404 ? {} : { error: errorText(e) }) };
+        out[n] = {
+          want,
+          live: null,
+          drift: [],
+          ...(e?.status === 404 ? {} : { error: errorText(e) }),
+        };
       }
     }
   };

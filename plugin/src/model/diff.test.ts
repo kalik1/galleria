@@ -23,7 +23,16 @@ describe('diff', () => {
     expect(c[c.length - 1].kind).toBe('gap');
   });
   it('cleans server fields', () => {
-    const o = cleanForDiff({ metadata: { name: 'x', resourceVersion: '1', managedFields: [], annotations: { 'kubectl.kubernetes.io/last-applied-configuration': '{}' } }, spec: { a: 1 }, status: { b: 2 } });
+    const o = cleanForDiff({
+      metadata: {
+        name: 'x',
+        resourceVersion: '1',
+        managedFields: [],
+        annotations: { 'kubectl.kubernetes.io/last-applied-configuration': '{}' },
+      },
+      spec: { a: 1 },
+      status: { b: 2 },
+    });
     expect(o).toEqual({ metadata: { name: 'x' }, spec: { a: 1 } });
   });
 });

@@ -78,7 +78,12 @@ export class TaskStore {
       // closed will never finish here: say so instead of spinning forever.
       this.tasks = (raw ? (JSON.parse(raw) as Task[]) : []).map(t =>
         t.status === 'running' && !t.until
-          ? { ...t, status: 'warning' as const, finished: Date.now(), message: 'Interrupted: the page closed before the answer came. Check the target.' }
+          ? {
+              ...t,
+              status: 'warning' as const,
+              finished: Date.now(),
+              message: 'Interrupted: the page closed before the answer came. Check the target.',
+            }
           : t
       );
     } catch {
@@ -96,7 +101,9 @@ export class TaskStore {
 
   getSnapshot = (): Task[] => this.tasks;
 
-  add(t: Omit<Task, 'id' | 'started' | 'status'> & Partial<Pick<Task, 'status' | 'started'>>): Task {
+  add(
+    t: Omit<Task, 'id' | 'started' | 'status'> & Partial<Pick<Task, 'status' | 'started'>>
+  ): Task {
     const task: Task = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       started: Date.now(),
@@ -162,7 +169,11 @@ export type Lookup = (kind: string, namespace: string, name: string) => Obj | nu
 export type UntilResult = { status: TaskStatus; message?: string; progress?: number } | null;
 
 /** How the installed applications answer for themselves (model/installed.ts), so a task says what the lists say. */
-export type StateOf = (type: 'argo' | 'operator' | 'release' | 'extension', namespace: string, name: string) => { tone: Tone; word: string; reason?: string } | null | undefined;
+export type StateOf = (
+  type: 'argo' | 'operator' | 'release' | 'extension',
+  namespace: string,
+  name: string
+) => { tone: Tone; word: string; reason?: string } | null | undefined;
 
 /** Checks a task's `until` against the live objects. `elapsedMs` since the task started. */
 export function checkUntil(u: Until, get: Lookup, state: StateOf, elapsedMs: number): UntilResult {
@@ -176,9 +187,13 @@ export function checkUntil(u: Until, get: Lookup, state: StateOf, elapsedMs: num
     default: {
       const s = state(u.type, u.type === 'extension' ? '' : u.namespace, u.name);
       if (s === undefined) return null;
-      if (s === null) return elapsedMs > 60_000 ? { status: 'failed', message: `${u.name} is gone` } : null;
+      if (s === null)
+        return elapsedMs > 60_000 ? { status: 'failed', message: `${u.name} is gone` } : null;
       const words = s.reason ? `${s.word}: ${s.reason}` : s.word;
       if (s.tone === 'ok') return { status: 'done', message: s.word };
+      // An operator that runs is installed, whatever waits next.
+      if (u.type === 'operator' && s.tone === 'warn' && s.word !== 'Waits for approval')
+        return { status: 'done', message: words };
       // A pod that crashes once while it waits for its database is not a failed install: give it time.
       if (s.tone === 'err' && elapsedMs > 3 * 60_000) return { status: 'failed', message: words };
       return { status: 'running', message: words };
@@ -187,16 +202,34 @@ export function checkUntil(u: Until, get: Lookup, state: StateOf, elapsedMs: num
 }
 
 /** One resolver step for every running task (pure: the caller applies the updates). */
-export function resolveTasks(list: Task[], get: Lookup, state: StateOf, now: number): { id: string; patch: Partial<Task> }[] {
+export function resolveTasks(
+  list: Task[],
+  get: Lookup,
+  state: StateOf,
+  now: number
+): { id: string; patch: Partial<Task> }[] {
   const out: { id: string; patch: Partial<Task> }[] = [];
   for (const t of list) {
     if (t.status !== 'running' || !t.until) continue;
     const elapsed = now - t.started;
     const r = checkUntil(t.until, get, state, elapsed);
-    if (r && r.status !== 'running') out.push({ id: t.id, patch: { status: r.status, message: r.message, progress: r.progress } });
+    if (r && r.status !== 'running')
+      out.push({ id: t.id, patch: { status: r.status, message: r.message, progress: r.progress } });
     else if (t.timeoutMs && elapsed > t.timeoutMs)
-      out.push({ id: t.id, patch: { status: 'warning', message: r?.message ? `Not confirmed yet (${r.message})` : 'Not confirmed yet: check the target' } });
-    else if (r && (r.progress !== undefined || r.message)) out.push({ id: t.id, patch: { progress: r.progress, ...(r.message ? { message: r.message } : {}) } });
+      out.push({
+        id: t.id,
+        patch: {
+          status: 'warning',
+          message: r?.message
+            ? `Not confirmed yet (${r.message})`
+            : 'Not confirmed yet: check the target',
+        },
+      });
+    else if (r && (r.progress !== undefined || r.message))
+      out.push({
+        id: t.id,
+        patch: { progress: r.progress, ...(r.message ? { message: r.message } : {}) },
+      });
   }
   return out;
 }

@@ -69,6 +69,10 @@ func server(t *testing.T, seed bool) (string, string) {
 				w.WriteHeader(401)
 				return
 			}
+			if r.Method == http.MethodGet {
+				_, _ = w.Write([]byte(`[{"number":4,"title":"Add shop","html_url":"http://forge/pulls/4","user":{"login":"alice"},"base":{"ref":"main"}},{"number":5,"title":"Elsewhere","base":{"ref":"dev"}}]`))
+				return
+			}
 			w.WriteHeader(201)
 			_, _ = w.Write([]byte(`{"html_url":"http://forge/pulls/1"}`))
 			return
@@ -147,6 +151,13 @@ func TestPullRequest(t *testing.T) {
 		t.Errorf("main moved: %s", got)
 	}
 	sh(t, bare, "git", "rev-parse", res.Branch)
+	tree, err := s.Read(context.Background(), "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.Pulls) != 1 || tree.Pulls[0].Number != 4 || tree.Pulls[0].Author != "alice" {
+		t.Errorf("pulls = %+v %s", tree.Pulls, tree.PullsError)
+	}
 }
 
 func TestEmptyRepository(t *testing.T) {

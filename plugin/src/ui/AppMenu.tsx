@@ -22,9 +22,24 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
   const targets = useGitTargets();
   const plans = useFeed('installPlans', i.engine !== 'olm');
   const group = { argo: G.argo, helm: G.hub, olm: G.olm, olmv1: G.olmv1 }[i.engine];
-  const resource = { argo: 'applications', helm: 'releases', olm: 'subscriptions', olmv1: 'clusterextensions' }[i.engine];
-  const canChange = useCan({ verb: i.engine === 'helm' ? 'update' : 'patch', group, resource, namespace: i.objNamespace || undefined });
-  const canDelete = useCan({ verb: 'delete', group, resource, namespace: i.objNamespace || undefined });
+  const resource = {
+    argo: 'applications',
+    helm: 'releases',
+    olm: 'subscriptions',
+    olmv1: 'clusterextensions',
+  }[i.engine];
+  const canChange = useCan({
+    verb: i.engine === 'helm' ? 'update' : 'patch',
+    group,
+    resource,
+    namespace: i.objNamespace || undefined,
+  });
+  const canDelete = useCan({
+    verb: 'delete',
+    group,
+    resource,
+    namespace: i.objNamespace || undefined,
+  });
   const owned = i.managedBy?.kind === 'k4all' ? i.managedBy.why : null;
   // Deployed from a connected repository: the change goes there, so its owner does not matter.
   const known = targets.items.some(t => t.metadata.name === i.gitTarget);
@@ -33,22 +48,45 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
   const inGit = !!i.gitTarget && known;
   const savable = i.engine === 'helm' ? !!i.chart?.repoURL : i.engine !== 'olmv1';
   const gitReason =
-    foreign ?? (hub.status !== 'ready' ? "Galleria's hub is not running" : !argo.served ? 'Argo CD is not in this cluster: nothing would deploy the repository' : !savable ? 'Galleria does not know which repository its chart comes from: update it once and choose it' : null);
+    foreign ??
+    (hub.status !== 'ready'
+      ? "Galleria's hub is not running"
+      : !argo.served
+      ? 'Argo CD is not in this cluster: nothing would deploy the repository'
+      : !savable
+      ? 'Galleria does not know which repository its chart comes from: update it once and choose it'
+      : null);
   const pending = i.engine === 'olm' && pendingPlan(i.obj as Obj, plans.items);
   return (
     <>
       {pending && (
-        <Action icon="mdi:check" variant="contained" reason={no} onClick={() => approvePlan(i)} sx={primarySx}>
+        <Action
+          icon="mdi:check"
+          variant="contained"
+          reason={no}
+          onClick={() => approvePlan(i)}
+          sx={primarySx}
+        >
           Review and approve
         </Action>
       )}
       {i.engine === 'argo' && (
-        <Action icon="mdi:sync" reason={no} onClick={() => syncApplication(i.obj as Obj, { prune: false })} sx={sx}>
+        <Action
+          icon="mdi:sync"
+          reason={no}
+          onClick={() => syncApplication(i.obj as Obj, { prune: false })}
+          sx={sx}
+        >
           Sync
         </Action>
       )}
       {i.engine === 'argo' && (
-        <Action icon="mdi:tune-variant" reason={no} onClick={() => openDialog(close => <SyncDialog app={i.obj as Obj} close={close} />)} sx={sx}>
+        <Action
+          icon="mdi:tune-variant"
+          reason={no}
+          onClick={() => openDialog(close => <SyncDialog app={i.obj as Obj} close={close} />)}
+          sx={sx}
+        >
           Sync with options
         </Action>
       )}
@@ -56,14 +94,32 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
         <Action
           icon="mdi:source-branch-plus"
           reason={owned ?? gitReason}
-          onClick={() => (targets.items.length ? openDialog(close => <PickTarget title={`Save ${i.title} to Git`} close={close} onPick={t => saveToGit([i], t, argo.namespace)} />) : nav.go('git', 'new'))}
+          onClick={() =>
+            targets.items.length
+              ? openDialog(close => (
+                  <PickTarget
+                    title={`Save ${i.title} to Git`}
+                    close={close}
+                    onPick={t => saveToGit([i], t, argo.namespace)}
+                  />
+                ))
+              : nav.go('git', 'new')
+          }
           sx={sx}
         >
           Save to Git
         </Action>
       )}
       {i.engine === 'helm' && argo.served && (
-        <Action icon="mdi:swap-horizontal" reason={owned ?? (savable ? null : 'Galleria does not know which repository its chart comes from')} onClick={() => handToArgo(i, argo.namespace)} sx={sx}>
+        <Action
+          icon="mdi:swap-horizontal"
+          reason={
+            owned ??
+            (savable ? null : 'Galleria does not know which repository its chart comes from')
+          }
+          onClick={() => handToArgo(i, argo.namespace)}
+          sx={sx}
+        >
           Hand over to Argo CD
         </Action>
       )}
@@ -80,4 +136,3 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
     </>
   );
 }
-

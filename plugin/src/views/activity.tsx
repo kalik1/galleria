@@ -21,8 +21,23 @@ export default function ActivityView() {
   const t = useTokens();
   const list = useTasks();
   return (
-    <Page title="Activity" subtitle="What you asked from this browser, newest first. What others did is in the history of each application, and in Git.">
-      <Panel dense actions={<Action variant="text" reason={list.some(x => x.status !== 'running') ? null : 'Nothing to clear'} onClick={() => tasks.clearFinished()}>Clear what is finished</Action>} title="Operations">
+    <Page
+      title="Activity"
+      subtitle="What you asked from this browser, newest first. What others did is in the history of each application, and in Git."
+    >
+      <Panel
+        dense
+        actions={
+          <Action
+            variant="text"
+            reason={list.some(x => x.status !== 'running') ? null : 'Nothing to clear'}
+            onClick={() => tasks.clearFinished()}
+          >
+            Clear what is finished
+          </Action>
+        }
+        title="Operations"
+      >
         <DataTable
           label="Operations"
           rows={list}
@@ -47,14 +62,25 @@ export default function ActivityView() {
               cell: x => (
                 <Box sx={{ maxWidth: 520 }}>
                   <StateLabel tone={WORD[x.status].tone}>{WORD[x.status].word}</StateLabel>
-                  {x.message && <Box sx={{ fontSize: t.type.small, color: t.muted, overflowWrap: 'anywhere' }}>{x.message}</Box>}
-                  {x.status === 'running' && x.progress !== undefined && <Progress pct={x.progress} label={x.title} width={180} />}
+                  {x.message && (
+                    <Box sx={{ fontSize: t.type.small, color: t.muted, overflowWrap: 'anywhere' }}>
+                      {x.message}
+                    </Box>
+                  )}
+                  {x.status === 'running' && x.progress !== undefined && (
+                    <Progress pct={x.progress} label={x.title} width={180} />
+                  )}
                 </Box>
               ),
               sort: x => x.status,
             },
             { id: 'w', header: 'When', cell: x => <When at={x.started} />, sort: x => x.started },
-            { id: 'd', header: 'Took', cell: x => (x.finished ? spanWords(x.finished - x.started) : ''), minWidth: 700 },
+            {
+              id: 'd',
+              header: 'Took',
+              cell: x => (x.finished ? spanWords(x.finished - x.started) : ''),
+              minWidth: 700,
+            },
           ]}
         />
       </Panel>

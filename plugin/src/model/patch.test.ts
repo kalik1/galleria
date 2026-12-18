@@ -5,13 +5,22 @@ describe('updatePatch', () => {
   const before: Obj = {
     apiVersion: 'velero.io/v1',
     kind: 'BackupStorageLocation',
-    metadata: { name: 'offsite', namespace: 'velero', resourceVersion: '9', annotations: { 'kubectl.kubernetes.io/last-applied-configuration': '{}' } },
+    metadata: {
+      name: 'offsite',
+      namespace: 'velero',
+      resourceVersion: '9',
+      annotations: { 'kubectl.kubernetes.io/last-applied-configuration': '{}' },
+    },
     spec: { default: false, objectStorage: { bucket: 'b' } },
     status: { phase: 'Available', lastValidationTime: '2026-12-14T10:00:00Z' },
   };
 
   it('tests and replaces only the edited fields, never status or the last-applied annotation', () => {
-    const after = { ...before, spec: { ...before.spec, default: true }, status: { phase: 'Unavailable' } };
+    const after = {
+      ...before,
+      spec: { ...before.spec, default: true },
+      status: { phase: 'Unavailable' },
+    };
     expect(updatePatch(before, after)).toEqual([
       { op: 'test', path: '/spec/default', value: false },
       { op: 'replace', path: '/spec/default', value: true },
@@ -42,9 +51,19 @@ describe('applyOps and reapplyEdit (a retry from the live object)', () => {
   });
 
   it('the edit read on a stale object goes onto the live one: only the edited fields change', () => {
-    const stale = { apiVersion: 'velero.io/v1', kind: 'BackupStorageLocation', metadata: { name: 'old', resourceVersion: '1' }, spec: { default: true, config: { region: 'a' } } };
+    const stale = {
+      apiVersion: 'velero.io/v1',
+      kind: 'BackupStorageLocation',
+      metadata: { name: 'old', resourceVersion: '1' },
+      spec: { default: true, config: { region: 'a' } },
+    };
     const edited = { ...stale, spec: { ...stale.spec, default: false } };
-    const live = { ...stale, metadata: { name: 'old', resourceVersion: '7' }, spec: { default: true, config: { region: 'b' } }, status: { phase: 'Available' } };
+    const live = {
+      ...stale,
+      metadata: { name: 'old', resourceVersion: '7' },
+      spec: { default: true, config: { region: 'b' } },
+      status: { phase: 'Available' },
+    };
     const out = reapplyEdit(stale, edited, live);
     expect(out.spec).toEqual({ default: false, config: { region: 'b' } });
     expect(out.metadata.resourceVersion).toBe('7');

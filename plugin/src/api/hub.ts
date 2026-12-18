@@ -24,7 +24,9 @@ export interface HubState {
 
 export function useHub(): HubState {
   const cluster = currentCluster();
-  const a = useAsk(cluster ? `hub ${cluster}` : null, () => kget<{ hub: string }>(`${HUB}/catalogs`));
+  const a = useAsk(cluster ? `hub ${cluster}` : null, () =>
+    kget<{ hub: string }>(`${HUB}/catalogs`)
+  );
   // A hub that is being installed answers soon: ask until it does.
   const waiting = a.status === 503 || a.status === 404;
   const { again } = a;
@@ -34,7 +36,15 @@ export function useHub(): HubState {
     return () => window.clearInterval(id);
   }, [waiting, a.status, again]);
   return React.useMemo(() => {
-    const status: HubStatus = a.data ? 'ready' : a.loading && !a.error ? 'asking' : a.status === 404 ? 'absent' : a.status === 403 ? 'forbidden' : 'down';
+    const status: HubStatus = a.data
+      ? 'ready'
+      : a.loading && !a.error
+      ? 'asking'
+      : a.status === 404
+      ? 'absent'
+      : a.status === 403
+      ? 'forbidden'
+      : 'down';
     return { status, version: a.data?.hub, error: a.error ?? undefined, again };
   }, [a.data, a.loading, a.status, a.error, again]);
 }
@@ -58,7 +68,8 @@ export interface HubEntries {
   sources: { name: string; count: number; error?: string }[];
 }
 
-export const hubEntries = (refresh = false) => kget<HubEntries>(`${HUB}/catalogs/entries`, refresh ? { refresh: 'true' } : undefined);
+export const hubEntries = (refresh = false) =>
+  kget<HubEntries>(`${HUB}/catalogs/entries`, refresh ? { refresh: 'true' } : undefined);
 
 export interface ChartVersion {
   version: string;
@@ -88,7 +99,12 @@ export interface ChartDetails {
   templates?: { name: string; data: string }[];
 }
 
-const refBody = (r: ChartRef) => ({ ...(r.source ? { source: r.source } : {}), repoURL: normalRepo(r.repoURL, r.chart), chart: r.chart, ...(r.version ? { version: r.version } : {}) });
+const refBody = (r: ChartRef) => ({
+  ...(r.source ? { source: r.source } : {}),
+  repoURL: normalRepo(r.repoURL, r.chart),
+  chart: r.chart,
+  ...(r.version ? { version: r.version } : {}),
+});
 
 const versionsCache = new Map<string, { at: number; p: Promise<ChartVersion[]> }>();
 
@@ -97,7 +113,10 @@ export function chartVersions(r: ChartRef, fresh = false): Promise<ChartVersion[
   const k = `${currentCluster()}|${r.source ?? ''}|${normalRepo(r.repoURL, r.chart)}|${r.chart}`;
   const hit = versionsCache.get(k);
   if (hit && !fresh && Date.now() - hit.at < 600_000) return hit.p;
-  const p = kpost<{ versions: ChartVersion[] | null }>(`${HUB}/charts/versions`, { ...refBody(r), version: undefined }).then(x => x.versions ?? []);
+  const p = kpost<{ versions: ChartVersion[] | null }>(`${HUB}/charts/versions`, {
+    ...refBody(r),
+    version: undefined,
+  }).then(x => x.versions ?? []);
   p.catch(() => versionsCache.delete(k));
   versionsCache.set(k, { at: Date.now(), p });
   return p;
@@ -105,7 +124,11 @@ export function chartVersions(r: ChartRef, fresh = false): Promise<ChartVersion[
 
 const post = <T>(path: string, body: unknown) => kpost<T>(`${HUB}/${path}`, body);
 
-export const inspectChart = (r: ChartRef, templates = false) => post<ChartDetails>('charts/inspect', { ...refBody(r), ...(templates ? { templates: true } : {}) });
+export const inspectChart = (r: ChartRef, templates = false) =>
+  post<ChartDetails>('charts/inspect', {
+    ...refBody(r),
+    ...(templates ? { templates: true } : {}),
+  });
 
 export interface Rendered {
   version: string;
@@ -114,7 +137,10 @@ export interface Rendered {
   hooks?: { name: string; kind: string; events: string[]; manifest: string }[];
 }
 
-export const renderChart = (r: ChartRef, o: { release: string; namespace: string; values: string }) => post<Rendered>('charts/render', { ...refBody(r), ...o });
+export const renderChart = (
+  r: ChartRef,
+  o: { release: string; namespace: string; values: string }
+) => post<Rendered>('charts/render', { ...refBody(r), ...o });
 
 export interface Release {
   name: string;
@@ -140,10 +166,15 @@ export interface ReleaseDetails extends Release {
   notes?: string;
 }
 
-const rel = (ns: string, name?: string) => `${HUB}/namespaces/${encodeURIComponent(ns)}/releases${name ? `/${encodeURIComponent(name)}` : ''}`;
+const rel = (ns: string, name?: string) =>
+  `${HUB}/namespaces/${encodeURIComponent(ns)}/releases${
+    name ? `/${encodeURIComponent(name)}` : ''
+  }`;
 
-export const getRelease = (ns: string, name: string, revision?: number) => kget<ReleaseDetails>(rel(ns, name), revision ? { revision: String(revision) } : undefined);
-export const releaseHistory = (ns: string, name: string) => kget<{ items: Release[] }>(`${rel(ns, name)}/history`).then(r => r.items ?? []);
+export const getRelease = (ns: string, name: string, revision?: number) =>
+  kget<ReleaseDetails>(rel(ns, name), revision ? { revision: String(revision) } : undefined);
+export const releaseHistory = (ns: string, name: string) =>
+  kget<{ items: Release[] }>(`${rel(ns, name)}/history`).then(r => r.items ?? []);
 
 export interface ReleaseChange {
   name: string;
@@ -156,14 +187,27 @@ export interface ReleaseChange {
   description?: string;
 }
 
-const relBody = (c: ReleaseChange) => ({ ...c, namespace: undefined, chart: c.chart ? refBody(c.chart) : undefined });
+const relBody = (c: ReleaseChange) => ({
+  ...c,
+  namespace: undefined,
+  chart: c.chart ? refBody(c.chart) : undefined,
+});
 
-export const installRelease = (c: ReleaseChange) => kpost<ReleaseDetails>(rel(c.namespace), relBody(c));
-export const upgradeRelease = (c: ReleaseChange) => kput<ReleaseDetails>(rel(c.namespace, c.name), relBody(c));
-export const rollbackRelease = (ns: string, name: string, revision: number) => kput(rel(ns, name), { name, values: '', rollback: revision });
-export const uninstallRelease = (ns: string, name: string, keepResources = false) => kdelete(rel(ns, name), undefined, keepResources ? { keepResources: 'true' } : undefined) as Promise<{ message?: string }>;
+export const installRelease = (c: ReleaseChange) =>
+  kpost<ReleaseDetails>(rel(c.namespace), relBody(c));
+export const upgradeRelease = (c: ReleaseChange) =>
+  kput<ReleaseDetails>(rel(c.namespace, c.name), relBody(c));
+export const rollbackRelease = (ns: string, name: string, revision: number) =>
+  kput(rel(ns, name), { name, values: '', rollback: revision });
+export const uninstallRelease = (ns: string, name: string, keepResources = false) =>
+  kdelete(
+    rel(ns, name),
+    undefined,
+    keepResources ? { keepResources: 'true' } : undefined
+  ) as Promise<{ message?: string }>;
 
-export const readTree = (target: string) => kget<Tree>(`${HUB}/repositories/${encodeURIComponent(target)}`);
+export const readTree = (target: string) =>
+  kget<Tree>(`${HUB}/repositories/${encodeURIComponent(target)}`);
 
 export interface Commit {
   message: string;
@@ -180,4 +224,5 @@ export interface CommitResult {
   note?: string;
 }
 
-export const commitTree = (target: string, c: Commit) => post<CommitResult>(`repositories/${encodeURIComponent(target)}`, c);
+export const commitTree = (target: string, c: Commit) =>
+  post<CommitResult>(`repositories/${encodeURIComponent(target)}`, c);

@@ -22,13 +22,39 @@ import { IconAction, Mono } from './kit';
 import { useTokens } from './useTokens';
 
 /** A labelled field: label, the Kubernetes field name (details on), help, the control, its problem. */
-export function Field({ label, field, help, problem, children, id }: { label: string; field?: string; help?: React.ReactNode; problem?: string | null; children: React.ReactNode; id?: string }) {
+export function Field({
+  label,
+  field,
+  help,
+  problem,
+  children,
+  id,
+}: {
+  label: string;
+  field?: string;
+  help?: React.ReactNode;
+  problem?: string | null;
+  children: React.ReactNode;
+  id?: string;
+}) {
   const t = useTokens();
   const [settings] = useSettings();
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(180px, 240px) minmax(0, 1fr)' }, columnGap: 2, rowGap: 0.5, py: 1 }}>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', md: 'minmax(180px, 240px) minmax(0, 1fr)' },
+        columnGap: 2,
+        rowGap: 0.5,
+        py: 1,
+      }}
+    >
       <Box sx={{ pt: { md: 0.75 } }}>
-        <Typography component="label" htmlFor={id} sx={{ fontSize: t.type.body, fontWeight: 600, display: 'block' }}>
+        <Typography
+          component="label"
+          htmlFor={id}
+          sx={{ fontSize: t.type.body, fontWeight: 600, display: 'block' }}
+        >
           {label}
         </Typography>
         {settings.details && field && (
@@ -39,7 +65,11 @@ export function Field({ label, field, help, problem, children, id }: { label: st
       </Box>
       <Box sx={{ minWidth: 0 }}>
         {children}
-        {help && <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 0.5, maxWidth: '75ch' }}>{help}</Box>}
+        {help && (
+          <Box sx={{ fontSize: t.type.small, color: t.muted, mt: 0.5, maxWidth: '75ch' }}>
+            {help}
+          </Box>
+        )}
         {problem && (
           <Box role="alert" sx={{ fontSize: t.type.small, color: 'error.main', mt: 0.5 }}>
             {problem}
@@ -52,13 +82,40 @@ export function Field({ label, field, help, problem, children, id }: { label: st
 
 /** A section of a full form: a heading and its fields, a hairline above. */
 /** A numbered question of a simple flow (Back up now, the restore wizard, a protection plan, Add storage location). */
-export function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+export function Step({
+  n,
+  title,
+  children,
+}: {
+  n: number;
+  title: string;
+  children: React.ReactNode;
+}) {
   const t = useTokens();
   return (
-    <Box component="section" aria-label={title} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '32px minmax(0, 1fr)' }, gap: 1.5 }}>
+    <Box
+      component="section"
+      aria-label={title}
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', md: '32px minmax(0, 1fr)' },
+        gap: 1.5,
+      }}
+    >
       <Box
         aria-hidden
-        sx={{ display: { xs: 'none', md: 'flex' }, width: 28, height: 28, borderRadius: '50%', alignItems: 'center', justifyContent: 'center', border: `1.5px solid ${t.rule}`, fontWeight: 700, fontSize: t.type.small, color: t.muted }}
+        sx={{
+          display: { xs: 'none', md: 'flex' },
+          width: 28,
+          height: 28,
+          borderRadius: '50%',
+          alignItems: 'center',
+          justifyContent: 'center',
+          border: `1.5px solid ${t.rule}`,
+          fontWeight: 700,
+          fontSize: t.type.small,
+          color: t.muted,
+        }}
       >
         {n}
       </Box>
@@ -72,20 +129,67 @@ export function Step({ n, title, children }: { n: number; title: string; childre
   );
 }
 
-export function FormSection({ title, intro, children, id }: { title: string; intro?: React.ReactNode; children: React.ReactNode; id?: string }) {
+export function FormSection({
+  title,
+  intro,
+  children,
+  id,
+}: {
+  title: string;
+  intro?: React.ReactNode;
+  children: React.ReactNode;
+  id?: string;
+}) {
   const t = useTokens();
   return (
-    <Box component="fieldset" id={id} sx={{ border: 'none', borderTop: `1px solid ${t.rule}`, m: 0, p: 0, pt: 1.5, mt: 1.5, minWidth: 0 }}>
-      <Typography component="legend" sx={{ fontSize: t.type.section, fontWeight: 600, p: 0, float: 'left', width: '100%' }}>
+    <Box
+      component="fieldset"
+      id={id}
+      sx={{
+        border: 'none',
+        borderTop: `1px solid ${t.rule}`,
+        m: 0,
+        p: 0,
+        pt: 1.5,
+        mt: 1.5,
+        minWidth: 0,
+      }}
+    >
+      <Typography
+        component="legend"
+        sx={{ fontSize: t.type.section, fontWeight: 600, p: 0, float: 'left', width: '100%' }}
+      >
         {title}
       </Typography>
-      {intro && <Typography sx={{ clear: 'both', fontSize: t.type.body, color: t.muted, maxWidth: '75ch', pt: 0.5 }}>{intro}</Typography>}
+      {intro && (
+        <Typography
+          sx={{ clear: 'both', fontSize: t.type.body, color: t.muted, maxWidth: '75ch', pt: 0.5 }}
+        >
+          {intro}
+        </Typography>
+      )}
       <Box sx={{ clear: 'both' }}>{children}</Box>
     </Box>
   );
 }
 
-export function TextInput({ value, onChange, placeholder, id, mono, width = 360, disabled }: { value: string | undefined; onChange: (v: string | undefined) => void; placeholder?: string; id?: string; mono?: boolean; width?: number | string; disabled?: boolean }) {
+export function TextInput({
+  value,
+  onChange,
+  placeholder,
+  id,
+  mono,
+  width = 360,
+  disabled,
+}: {
+  value: string | undefined;
+  onChange: (v: string | undefined) => void;
+  placeholder?: string;
+  id?: string;
+  mono?: boolean;
+  width?: number | string;
+  disabled?: boolean;
+}) {
   const t = useTokens();
   return (
     <TextField
@@ -101,7 +205,17 @@ export function TextInput({ value, onChange, placeholder, id, mono, width = 360,
   );
 }
 
-export function NumberInput({ value, onChange, id, min = 1 }: { value: number | undefined; onChange: (v: number | undefined) => void; id?: string; min?: number }) {
+export function NumberInput({
+  value,
+  onChange,
+  id,
+  min = 1,
+}: {
+  value: number | undefined;
+  onChange: (v: number | undefined) => void;
+  id?: string;
+  min?: number;
+}) {
   return (
     <TextField
       id={id}
@@ -119,7 +233,19 @@ export function NumberInput({ value, onChange, id, min = 1 }: { value: number | 
 }
 
 /** A Go duration ("720h", "30m"), with what it means in words and presets. */
-export function DurationInput({ value, onChange, id, presets, placeholder }: { value: string | undefined; onChange: (v: string | undefined) => void; id?: string; presets?: { label: string; value: string }[]; placeholder?: string }) {
+export function DurationInput({
+  value,
+  onChange,
+  id,
+  presets,
+  placeholder,
+}: {
+  value: string | undefined;
+  onChange: (v: string | undefined) => void;
+  id?: string;
+  presets?: { label: string; value: string }[];
+  placeholder?: string;
+}) {
   const t = useTokens();
   const ms = value ? parseGoDuration(value) : null;
   return (
@@ -155,15 +281,36 @@ export function DurationInput({ value, onChange, id, presets, placeholder }: { v
           {p.label}
         </Box>
       ))}
-      <Box component="span" sx={{ fontSize: t.type.small, color: value && ms === null ? 'error.main' : t.muted }}>
-        {!value ? '' : ms === null ? 'Not a duration: write it as 720h, 30m or 1h30m' : goDurationWords(value)}
+      <Box
+        component="span"
+        sx={{ fontSize: t.type.small, color: value && ms === null ? 'error.main' : t.muted }}
+      >
+        {!value
+          ? ''
+          : ms === null
+          ? 'Not a duration: write it as 720h, 30m or 1h30m'
+          : goDurationWords(value)}
       </Box>
     </Box>
   );
 }
 
 /** A list of strings (names, resources): type and Enter, or pick from `options`. */
-export function ListInput({ value, onChange, options = [], placeholder, id, mono = true }: { value: string[] | undefined; onChange: (v: string[] | undefined) => void; options?: string[]; placeholder?: string; id?: string; mono?: boolean }) {
+export function ListInput({
+  value,
+  onChange,
+  options = [],
+  placeholder,
+  id,
+  mono = true,
+}: {
+  value: string[] | undefined;
+  onChange: (v: string[] | undefined) => void;
+  options?: string[];
+  placeholder?: string;
+  id?: string;
+  mono?: boolean;
+}) {
   const t = useTokens();
   return (
     <Autocomplete
@@ -173,22 +320,51 @@ export function ListInput({ value, onChange, options = [], placeholder, id, mono
       size="small"
       options={options}
       value={value ?? []}
-      onChange={(_e, v) => onChange((v as string[]).length ? (v as string[]).map(s => s.trim()).filter(Boolean) : undefined)}
-      renderInput={params => <TextField {...params} placeholder={(value ?? []).length ? undefined : placeholder} inputProps={{ ...params.inputProps, spellCheck: false }} />}
-      sx={{ maxWidth: 560, '& .MuiChip-label': { fontFamily: mono ? t.font.mono : undefined, fontSize: t.type.small } }}
+      onChange={(_e, v) =>
+        onChange(
+          (v as string[]).length ? (v as string[]).map(s => s.trim()).filter(Boolean) : undefined
+        )
+      }
+      renderInput={params => (
+        <TextField
+          {...params}
+          placeholder={(value ?? []).length ? undefined : placeholder}
+          inputProps={{ ...params.inputProps, spellCheck: false }}
+        />
+      )}
+      sx={{
+        maxWidth: 560,
+        '& .MuiChip-label': { fontFamily: mono ? t.font.mono : undefined, fontSize: t.type.small },
+      }}
     />
   );
 }
 
 /** Not set (the default), yes or no, for an optional boolean. */
-export function TriState({ value, onChange, defaultWords, id, yes = 'Yes', no = 'No' }: { value: boolean | null | undefined; onChange: (v: boolean | undefined) => void; defaultWords: string; id?: string; yes?: string; no?: string }) {
+export function TriState({
+  value,
+  onChange,
+  defaultWords,
+  id,
+  yes = 'Yes',
+  no = 'No',
+}: {
+  value: boolean | null | undefined;
+  onChange: (v: boolean | undefined) => void;
+  defaultWords: string;
+  id?: string;
+  yes?: string;
+  no?: string;
+}) {
   return (
     <TextField
       id={id}
       select
       size="small"
       value={value === true ? 'y' : value === false ? 'n' : ''}
-      onChange={e => onChange(e.target.value === 'y' ? true : e.target.value === 'n' ? false : undefined)}
+      onChange={e =>
+        onChange(e.target.value === 'y' ? true : e.target.value === 'n' ? false : undefined)
+      }
       SelectProps={{ displayEmpty: true }}
       sx={{ minWidth: 260 }}
     >
@@ -199,9 +375,29 @@ export function TriState({ value, onChange, defaultWords, id, yes = 'Yes', no = 
   );
 }
 
-export function SelectInput({ value, onChange, options, id, empty }: { value: string | undefined; onChange: (v: string | undefined) => void; options: { value: string; label: React.ReactNode; disabled?: boolean }[]; id?: string; empty?: string }) {
+export function SelectInput({
+  value,
+  onChange,
+  options,
+  id,
+  empty,
+}: {
+  value: string | undefined;
+  onChange: (v: string | undefined) => void;
+  options: { value: string; label: React.ReactNode; disabled?: boolean }[];
+  id?: string;
+  empty?: string;
+}) {
   return (
-    <TextField id={id} select size="small" value={value ?? ''} onChange={e => onChange(e.target.value || undefined)} SelectProps={{ displayEmpty: !!empty }} sx={{ minWidth: 260 }}>
+    <TextField
+      id={id}
+      select
+      size="small"
+      value={value ?? ''}
+      onChange={e => onChange(e.target.value || undefined)}
+      SelectProps={{ displayEmpty: !!empty }}
+      sx={{ minWidth: 260 }}
+    >
       {empty !== undefined && <MenuItem value="">{empty}</MenuItem>}
       {options.map(o => (
         <MenuItem key={o.value} value={o.value} disabled={o.disabled}>
@@ -213,11 +409,24 @@ export function SelectInput({ value, onChange, options, id, empty }: { value: st
 }
 
 /** Key/value pairs (labels, annotations, ordered resources). */
-export function KeyValueInput({ value, onChange, keyLabel = 'Key', valueLabel = 'Value', id }: { value: Record<string, string> | undefined; onChange: (v: Record<string, string> | undefined) => void; keyLabel?: string; valueLabel?: string; id?: string }) {
+export function KeyValueInput({
+  value,
+  onChange,
+  keyLabel = 'Key',
+  valueLabel = 'Value',
+  id,
+}: {
+  value: Record<string, string> | undefined;
+  onChange: (v: Record<string, string> | undefined) => void;
+  keyLabel?: string;
+  valueLabel?: string;
+  id?: string;
+}) {
   const t = useTokens();
   const rows = Object.entries(value ?? {});
   const [draft, setDraft] = React.useState<[string, string]>(['', '']);
-  const set = (entries: [string, string][]) => onChange(entries.length ? Object.fromEntries(entries) : undefined);
+  const set = (entries: [string, string][]) =>
+    onChange(entries.length ? Object.fromEntries(entries) : undefined);
   const add = () => {
     if (!draft[0].trim()) return;
     set([...rows.filter(([k]) => k !== draft[0].trim()), [draft[0].trim(), draft[1]]]);
@@ -227,13 +436,40 @@ export function KeyValueInput({ value, onChange, keyLabel = 'Key', valueLabel = 
     <Box id={id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, maxWidth: 640 }}>
       {rows.map(([k, val]) => (
         <Box key={k} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-          <Box sx={{ flex: 1, minWidth: 0, fontFamily: t.font.mono, fontSize: t.type.small, overflowWrap: 'anywhere' }}>{k}</Box>
-          <TextField size="small" value={val} onChange={e => set(rows.map(([kk, vv]) => [kk, kk === k ? e.target.value : vv]))} inputProps={{ 'aria-label': `${valueLabel} of ${k}`, spellCheck: false }} sx={{ flex: 1 }} />
-          <IconAction icon="mdi:close" label={`Remove ${k}`} onClick={() => set(rows.filter(([kk]) => kk !== k))} />
+          <Box
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              fontFamily: t.font.mono,
+              fontSize: t.type.small,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {k}
+          </Box>
+          <TextField
+            size="small"
+            value={val}
+            onChange={e => set(rows.map(([kk, vv]) => [kk, kk === k ? e.target.value : vv]))}
+            inputProps={{ 'aria-label': `${valueLabel} of ${k}`, spellCheck: false }}
+            sx={{ flex: 1 }}
+          />
+          <IconAction
+            icon="mdi:close"
+            label={`Remove ${k}`}
+            onClick={() => set(rows.filter(([kk]) => kk !== k))}
+          />
         </Box>
       ))}
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-        <TextField size="small" placeholder={keyLabel} value={draft[0]} onChange={e => setDraft([e.target.value, draft[1]])} inputProps={{ 'aria-label': keyLabel, spellCheck: false }} sx={{ flex: 1 }} />
+        <TextField
+          size="small"
+          placeholder={keyLabel}
+          value={draft[0]}
+          onChange={e => setDraft([e.target.value, draft[1]])}
+          inputProps={{ 'aria-label': keyLabel, spellCheck: false }}
+          sx={{ flex: 1 }}
+        />
         <TextField
           size="small"
           placeholder={valueLabel}
@@ -258,9 +494,26 @@ export function KeyValueInput({ value, onChange, keyLabel = 'Key', valueLabel = 
  * changes from outside, not when the parent hands back what this input
  * just emitted, normalised or not.
  */
-export function YamlInput({ value, onChange, id, rows = 8, label, disabled }: { value: unknown; onChange: (v: unknown) => void; id?: string; rows?: number; label: string; disabled?: boolean }) {
+export function YamlInput({
+  value,
+  onChange,
+  id,
+  rows = 8,
+  label,
+  disabled,
+}: {
+  value: unknown;
+  onChange: (v: unknown) => void;
+  id?: string;
+  rows?: number;
+  label: string;
+  disabled?: boolean;
+}) {
   const t = useTokens();
-  const text = React.useMemo(() => (value === undefined ? '' : yaml.dump(value, { lineWidth: 120, noRefs: true })), [value]);
+  const text = React.useMemo(
+    () => (value === undefined ? '' : yaml.dump(value, { lineWidth: 120, noRefs: true })),
+    [value]
+  );
   const [draft, setDraft] = React.useState(text);
   const [err, setErr] = React.useState<string | null>(null);
   // Set by a keystroke, for the one commit it causes: the value that commit brings is the parent's answer to it.
@@ -291,7 +544,11 @@ export function YamlInput({ value, onChange, id, rows = 8, label, disabled }: { 
             setErr((x as Error).message.split('\n')[0]);
           }
         }}
-        inputProps={{ 'aria-label': label, spellCheck: false, style: { fontFamily: t.font.mono, fontSize: t.type.small } }}
+        inputProps={{
+          'aria-label': label,
+          spellCheck: false,
+          style: { fontFamily: t.font.mono, fontSize: t.type.small },
+        }}
       />
       {err && (
         <Box role="alert" sx={{ fontSize: t.type.small, color: 'error.main', mt: 0.5 }}>
@@ -312,10 +569,32 @@ export interface Choice<T extends string> {
 }
 
 /** Radio rows: a title, what it means, and why it is off when it is. */
-export function RadioRows<T extends string>({ value, onChange, choices, name, label }: { value: T | undefined; onChange: (v: T) => void; choices: Choice<T>[]; name: string; label: string }) {
+export function RadioRows<T extends string>({
+  value,
+  onChange,
+  choices,
+  name,
+  label,
+}: {
+  value: T | undefined;
+  onChange: (v: T) => void;
+  choices: Choice<T>[];
+  name: string;
+  label: string;
+}) {
   const t = useTokens();
   return (
-    <Box role="radiogroup" aria-label={label} sx={{ display: 'flex', flexDirection: 'column', border: `1px solid ${t.rule}`, borderRadius: `${t.radius.panel}px`, background: t.surface }}>
+    <Box
+      role="radiogroup"
+      aria-label={label}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        border: `1px solid ${t.rule}`,
+        borderRadius: `${t.radius.panel}px`,
+        background: t.surface,
+      }}
+    >
       {choices.map((c, i) => {
         const on = value === c.value;
         return (
@@ -323,7 +602,14 @@ export function RadioRows<T extends string>({ value, onChange, choices, name, la
             key={c.value}
             value={c.value}
             disabled={!!c.reason}
-            control={<Radio name={name} checked={on} onChange={() => onChange(c.value)} sx={{ mt: -0.5 }} />}
+            control={
+              <Radio
+                name={name}
+                checked={on}
+                onChange={() => onChange(c.value)}
+                sx={{ mt: -0.5 }}
+              />
+            }
             sx={{
               m: 0,
               px: 1.5,
@@ -336,8 +622,16 @@ export function RadioRows<T extends string>({ value, onChange, choices, name, la
             label={
               <Box sx={{ pt: 0.5 }}>
                 <Box sx={{ fontSize: t.type.body, fontWeight: 600 }}>{c.title}</Box>
-                {c.text && <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '75ch' }}>{c.text}</Box>}
-                {c.reason && <Box sx={{ fontSize: t.type.small, color: 'warning.main', mt: 0.25 }}>{c.reason}</Box>}
+                {c.text && (
+                  <Box sx={{ fontSize: t.type.small, color: t.muted, maxWidth: '75ch' }}>
+                    {c.text}
+                  </Box>
+                )}
+                {c.reason && (
+                  <Box sx={{ fontSize: t.type.small, color: 'warning.main', mt: 0.25 }}>
+                    {c.reason}
+                  </Box>
+                )}
                 {on && c.extra && <Box sx={{ mt: 1 }}>{c.extra}</Box>}
               </Box>
             }
@@ -354,7 +648,13 @@ export function DetailsSwitch() {
   const [settings, update] = useSettings();
   return (
     <FormControlLabel
-      control={<Switch size="small" checked={settings.details} onChange={e => update({ details: e.target.checked })} />}
+      control={
+        <Switch
+          size="small"
+          checked={settings.details}
+          onChange={e => update({ details: e.target.checked })}
+        />
+      }
       label={<Box sx={{ fontSize: t.type.body }}>Kubernetes details</Box>}
     />
   );

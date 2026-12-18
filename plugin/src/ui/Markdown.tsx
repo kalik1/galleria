@@ -20,7 +20,10 @@ const COMPONENTS: any = {
     ) : (
       <>{children}</>
     ),
-  img: ({ src, alt }: any) => (/^https:/.test(src ?? '') ? <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" /> : null),
+  img: ({ src, alt }: any) =>
+    /^https:/.test(src ?? '') ? (
+      <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
+    ) : null,
 };
 // A cell is one line: its paragraph would only add margins.
 const INLINE: any = { ...COMPONENTS, p: ({ children }: any) => <>{children}</> };
@@ -75,13 +78,32 @@ export const Markdown = React.memo(function Markdown({ text }: { text: string })
         '& p, & ul, & ol': { my: 1, maxWidth: '80ch' },
         '& a': { color: t.accent },
         '& img': { maxWidth: '100%', maxHeight: 420 },
-        '& code': { fontFamily: t.font.mono, fontSize: '0.92em', background: t.hover, px: 0.4, borderRadius: '2px' },
-        '& pre': { p: 1.5, overflow: 'auto', background: t.sunken, border: `1px solid ${t.rule}`, borderRadius: `${t.radius.panel}px` },
+        '& code': {
+          fontFamily: t.font.mono,
+          fontSize: '0.92em',
+          background: t.hover,
+          px: 0.4,
+          borderRadius: '2px',
+        },
+        '& pre': {
+          p: 1.5,
+          overflow: 'auto',
+          background: t.sunken,
+          border: `1px solid ${t.rule}`,
+          borderRadius: `${t.radius.panel}px`,
+        },
         '& pre code': { background: 'none', p: 0 },
         '& blockquote': { m: 0, pl: 1.5, borderLeft: `3px solid ${t.rule}`, color: t.muted },
         '& .scroll': { overflowX: 'auto', my: 1.5 },
         '& table': { borderCollapse: 'collapse', fontSize: '0.8125rem' },
-        '& th, & td': { textAlign: 'left', verticalAlign: 'top', px: 1, py: 0.6, borderBottom: `1px solid ${t.rule}`, minWidth: 80 },
+        '& th, & td': {
+          textAlign: 'left',
+          verticalAlign: 'top',
+          px: 1,
+          py: 0.6,
+          borderBottom: `1px solid ${t.rule}`,
+          minWidth: 80,
+        },
         '& th': { fontWeight: 600, color: t.muted },
       }}
     >

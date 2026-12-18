@@ -11,10 +11,15 @@ export function diffLines(before: string, after: string): DiffLine[] {
   const n = a.length;
   const m = b.length;
   if (n * m > 4_000_000) {
-    return [...a.map(text => ({ kind: 'del' as const, text })), ...b.map(text => ({ kind: 'add' as const, text }))];
+    return [
+      ...a.map(text => ({ kind: 'del' as const, text })),
+      ...b.map(text => ({ kind: 'add' as const, text })),
+    ];
   }
   const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
   const out: DiffLine[] = [];
   let i = 0;
   let j = 0;
@@ -32,33 +37,50 @@ export function diffLines(before: string, after: string): DiffLine[] {
 }
 
 /** Keeps changed lines with `context` unchanged lines around them; gaps become a "…" line. */
-export function withContext(lines: DiffLine[], context = 3): (DiffLine | { kind: 'gap'; text: string })[] {
+export function withContext(
+  lines: DiffLine[],
+  context = 3
+): (DiffLine | { kind: 'gap'; text: string })[] {
   const keep = new Array(lines.length).fill(false);
   lines.forEach((l, i) => {
-    if (l.kind !== 'same') for (let k = Math.max(0, i - context); k <= Math.min(lines.length - 1, i + context); k++) keep[k] = true;
+    if (l.kind !== 'same')
+      for (let k = Math.max(0, i - context); k <= Math.min(lines.length - 1, i + context); k++)
+        keep[k] = true;
   });
   const out: (DiffLine | { kind: 'gap'; text: string })[] = [];
   let skipped = 0;
   lines.forEach((l, i) => {
     if (keep[i]) {
-      if (skipped) out.push({ kind: 'gap', text: `${skipped} unchanged line${skipped > 1 ? 's' : ''}` });
+      if (skipped)
+        out.push({ kind: 'gap', text: `${skipped} unchanged line${skipped > 1 ? 's' : ''}` });
       skipped = 0;
       out.push(l);
     } else skipped++;
   });
-  if (skipped && out.length) out.push({ kind: 'gap', text: `${skipped} unchanged line${skipped > 1 ? 's' : ''}` });
+  if (skipped && out.length)
+    out.push({ kind: 'gap', text: `${skipped} unchanged line${skipped > 1 ? 's' : ''}` });
   return out;
 }
 
 /** Annotations the change preview never shows: kubectl's copy of the object. A patch leaves them as they are (updatePatch). */
-export const HIDDEN_ANNOTATIONS: readonly string[] = ['kubectl.kubernetes.io/last-applied-configuration'];
+export const HIDDEN_ANNOTATIONS: readonly string[] = [
+  'kubectl.kubernetes.io/last-applied-configuration',
+];
 
 /** Strips server-managed fields and hidden annotations before showing or diffing an object. */
 export function cleanForDiff(o: any): any {
   if (!o) return o;
   const c = JSON.parse(JSON.stringify(o));
   if (c.metadata) {
-    for (const k of ['managedFields', 'resourceVersion', 'uid', 'creationTimestamp', 'generation', 'selfLink']) delete c.metadata[k];
+    for (const k of [
+      'managedFields',
+      'resourceVersion',
+      'uid',
+      'creationTimestamp',
+      'generation',
+      'selfLink',
+    ])
+      delete c.metadata[k];
     if (c.metadata.annotations) {
       for (const k of HIDDEN_ANNOTATIONS) delete c.metadata.annotations[k];
       if (!Object.keys(c.metadata.annotations).length) delete c.metadata.annotations;
@@ -66,4 +88,18 @@ export function cleanForDiff(o: any): any {
   }
   delete c.status;
   return c;
+}
+
+/** `o` with its keys in the order `ref` has them, the others after: two objects that say the same then read the same. */
+export function likeOrder(ref: any, o: any): any {
+  if (Array.isArray(o))
+    return o.map((x, i) => likeOrder(Array.isArray(ref) ? ref[i] : undefined, x));
+  if (!o || typeof o !== 'object') return o;
+  const r = ref && typeof ref === 'object' && !Array.isArray(ref) ? ref : {};
+  return Object.fromEntries(
+    [...Object.keys(r).filter(k => k in o), ...Object.keys(o).filter(k => !(k in r))].map(k => [
+      k,
+      likeOrder(r[k], o[k]),
+    ])
+  );
 }

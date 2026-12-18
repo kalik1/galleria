@@ -23,7 +23,10 @@ export function parseGoDuration(s: string | null | undefined): number | null {
   const m = /^([-+]?)((?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s|m|h))+$/.exec(txt);
   if (!m) return null;
   let total = 0;
-  for (const part of txt.replace(/^[-+]/, '').matchAll(/(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/g)) total += parseFloat(part[1]) * UNIT_MS[part[2]];
+  for (const part of txt
+    .replace(/^[-+]/, '')
+    .matchAll(/(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/g))
+    total += parseFloat(part[1]) * UNIT_MS[part[2]];
   return m[1] === '-' ? -total : total;
 }
 
@@ -51,12 +54,16 @@ export function spanWords(ms: number | null | undefined): string {
   if (a >= DAY) {
     const d = Math.floor(a / DAY);
     const h = Math.round((a - d * DAY) / HOUR);
-    return h && d < 7 ? `${plural(d, 'day')} ${plural(h, 'hour')}` : plural(Math.round(a / DAY), 'day');
+    return h && d < 7
+      ? `${plural(d, 'day')} ${plural(h, 'hour')}`
+      : plural(Math.round(a / DAY), 'day');
   }
   if (a >= HOUR) {
     const h = Math.floor(a / HOUR);
     const m = Math.round((a - h * HOUR) / MIN);
-    return m && h < 6 ? `${plural(h, 'hour')} ${plural(m, 'minute')}` : plural(Math.round(a / HOUR), 'hour');
+    return m && h < 6
+      ? `${plural(h, 'hour')} ${plural(m, 'minute')}`
+      : plural(Math.round(a / HOUR), 'hour');
   }
   if (a >= MIN) return plural(Math.round(a / MIN), 'minute');
   return plural(Math.round(a / 1000), 'second');
@@ -80,7 +87,7 @@ export function spanShort(ms: number | null | undefined): string {
 /** A Go duration in words ("720h0m0s" → "30 days"); the raw text when it does not parse. */
 export function goDurationWords(s: string | null | undefined): string {
   const ms = parseGoDuration(s);
-  return ms === null ? (s ?? '—') : spanWords(ms);
+  return ms === null ? s ?? '—' : spanWords(ms);
 }
 
 /** "3 min ago", "in 2 h", "just now", relative to now. */
@@ -104,7 +111,11 @@ export function dateTime(at: number | null | undefined, now: number): string {
   if (at === null || at === undefined || !isFinite(at)) return '—';
   const d = new Date(at);
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  const day = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  const day = d.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   return `${day} ${time}`;
 }
@@ -120,7 +131,14 @@ export function bytes(n: number | null | undefined): string {
     v /= 1024;
     i++;
   }
-  const txt = i === 0 ? String(Math.round(v)) : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  const txt =
+    i === 0
+      ? String(Math.round(v))
+      : v >= 100
+      ? v.toFixed(0)
+      : v >= 10
+      ? v.toFixed(1)
+      : v.toFixed(2);
   return `${n < 0 ? '-' : ''}${txt} ${BYTE_UNITS[i]}`;
 }
 
@@ -132,8 +150,24 @@ export function parseQuantity(q: string | number | null | undefined): number | n
   if (!m) return null;
   const v = parseFloat(m[1]);
   const u = m[2] ?? '';
-  const bin: Record<string, number> = { Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50, Ei: 2 ** 60 };
-  const dec: Record<string, number> = { m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18 };
+  const bin: Record<string, number> = {
+    Ki: 2 ** 10,
+    Mi: 2 ** 20,
+    Gi: 2 ** 30,
+    Ti: 2 ** 40,
+    Pi: 2 ** 50,
+    Ei: 2 ** 60,
+  };
+  const dec: Record<string, number> = {
+    m: 1e-3,
+    k: 1e3,
+    K: 1e3,
+    M: 1e6,
+    G: 1e9,
+    T: 1e12,
+    P: 1e15,
+    E: 1e18,
+  };
   return v * (bin[u] ?? dec[u] ?? 1);
 }
 
@@ -149,7 +183,10 @@ export function listWords(items: string[], last = 'and'): string {
 }
 
 /** A percentage 0..100 of done/total, or null when the total is unknown. */
-export function percent(done: number | null | undefined, total: number | null | undefined): number | null {
+export function percent(
+  done: number | null | undefined,
+  total: number | null | undefined
+): number | null {
   if (!total || total <= 0 || done === null || done === undefined) return null;
   return Math.max(0, Math.min(100, (done / total) * 100));
 }

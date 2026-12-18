@@ -55,7 +55,13 @@ export interface AhPackageDetails extends AhPackage {
   home_url?: string;
   keywords?: string[];
   links?: { name: string; url: string }[];
-  available_versions?: { version: string; app_version?: string; ts?: number; prerelease?: boolean; contains_security_updates?: boolean }[];
+  available_versions?: {
+    version: string;
+    app_version?: string;
+    ts?: number;
+    prerelease?: boolean;
+    contains_security_updates?: boolean;
+  }[];
   license?: string;
   maintainers?: { name: string; email?: string }[];
   containers_images?: { name?: string; image: string }[];
@@ -97,7 +103,8 @@ export interface SearchQuery {
 const SEARCH = '/api/v1/packages/search?';
 
 /** What a browser gets for anything but the search. */
-export const CLOSED = "Artifact Hub lets a browser search, not read a package: Galleria's hub reads it";
+export const CLOSED =
+  "Artifact Hub lets a browser search, not read a package: Galleria's hub reads it";
 
 class AhError extends Error {
   constructor(message: string, public status: number) {
@@ -110,21 +117,47 @@ const totalOf = (r: Response) => Number(r.headers.get('Pagination-Total-Count') 
 
 async function ask(src: AhSource, path: string): Promise<{ body: any; total: number }> {
   const direct = async () => {
-    const r = await fetch(`${src.url}${path}`, { headers: { Accept: 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!r.ok) throw new AhError(r.status === 404 ? 'Artifact Hub does not know it' : r.status === 429 ? 'Artifact Hub asks to slow down: try again in a minute' : `Artifact Hub answered ${r.status}`, r.status);
+    const r = await fetch(`${src.url}${path}`, {
+      headers: { Accept: 'application/json' },
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    });
+    if (!r.ok)
+      throw new AhError(
+        r.status === 404
+          ? 'Artifact Hub does not know it'
+          : r.status === 429
+          ? 'Artifact Hub asks to slow down: try again in a minute'
+          : `Artifact Hub answered ${r.status}`,
+        r.status
+      );
     return { body: await r.json(), total: totalOf(r) };
   };
   const through = async () => {
-    const r: Response = await kreq(`${HUB}/catalogs/${encodeURIComponent(src.name as string)}/artifacthub`, { json: false, query: { path } });
+    const r: Response = await kreq(
+      `${HUB}/catalogs/${encodeURIComponent(src.name as string)}/artifacthub`,
+      { json: false, query: { path } }
+    );
     return { body: await r.json(), total: totalOf(r) };
   };
   // A browser may read only its search: details come without CORS headers, and the number of results is hidden too.
-  if (!src.name) return direct().catch(e => Promise.reject(e instanceof AhError ? e : new AhError(path.startsWith(SEARCH) ? 'Artifact Hub cannot be reached from this browser' : CLOSED, 0)));
+  if (!src.name)
+    return direct().catch(e =>
+      Promise.reject(
+        e instanceof AhError
+          ? e
+          : new AhError(
+              path.startsWith(SEARCH) ? 'Artifact Hub cannot be reached from this browser' : CLOSED,
+              0
+            )
+      )
+    );
   try {
     return await through();
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0;
-    if (path.startsWith(SEARCH) && (status === 0 || status === 403 || status >= 500)) return direct().catch(() => Promise.reject(e));
+    if (path.startsWith(SEARCH) && (status === 0 || status === 403 || status >= 500))
+      return direct().catch(() => Promise.reject(e));
     throw e;
   }
 }
@@ -157,15 +190,28 @@ export function searchPath(q: SearchQuery): string {
   return `/api/v1/packages/search?${p.toString()}`;
 }
 
-export function searchPackages(src: AhSource, q: SearchQuery): Promise<{ packages: AhPackage[]; total: number }> {
+export function searchPackages(
+  src: AhSource,
+  q: SearchQuery
+): Promise<{ packages: AhPackage[]; total: number }> {
   const path = searchPath(q);
-  return cached(`${src.url}${path}`, () => ask(src, path).then(r => ({ packages: r.body.packages ?? [], total: r.total })));
+  return cached(`${src.url}${path}`, () =>
+    ask(src, path).then(r => ({ packages: r.body.packages ?? [], total: r.total }))
+  );
 }
 
 const seg = (s: string) => encodeURIComponent(s);
 
-export const getPackage = (src: AhSource, kind: 'helm' | 'olm', repo: string, name: string, version?: string): Promise<AhPackageDetails> => {
-  const path = `/api/v1/packages/${kind}/${seg(repo)}/${seg(name)}${version ? `/${seg(version)}` : ''}`;
+export const getPackage = (
+  src: AhSource,
+  kind: 'helm' | 'olm',
+  repo: string,
+  name: string,
+  version?: string
+): Promise<AhPackageDetails> => {
+  const path = `/api/v1/packages/${kind}/${seg(repo)}/${seg(name)}${
+    version ? `/${seg(version)}` : ''
+  }`;
   return cached(`${src.url}${path}`, () => ask(src, path).then(r => r.body));
 };
 
@@ -174,14 +220,20 @@ export const getChangelog = (src: AhSource, id: string): Promise<AhChange[]> => 
   return cached(`${src.url}${path}`, () => ask(src, path).then(r => r.body ?? []));
 };
 
-export const getSecurityReport = (src: AhSource, id: string, version: string): Promise<Record<string, any>> => {
+export const getSecurityReport = (
+  src: AhSource,
+  id: string,
+  version: string
+): Promise<Record<string, any>> => {
   const path = `/api/v1/packages/${seg(id)}/${seg(version)}/security-report`;
   return cached(`${src.url}${path}`, () => ask(src, path).then(r => r.body ?? {}));
 };
 
-export const logoUrl = (src: AhSource, id?: string): string | undefined => (id ? `${src.url}/image/${id}@2x` : undefined);
+export const logoUrl = (src: AhSource, id?: string): string | undefined =>
+  id ? `${src.url}/image/${id}@2x` : undefined;
 
-export const packagePage = (src: AhSource, kind: 'helm' | 'olm', repo: string, name: string) => `${src.url}/packages/${kind}/${seg(repo)}/${seg(name)}`;
+export const packagePage = (src: AhSource, kind: 'helm' | 'olm', repo: string, name: string) =>
+  `${src.url}/packages/${kind}/${seg(repo)}/${seg(name)}`;
 
 /** Forget what was answered ("Read everything again"). */
 export function forgetArtifactHub() {

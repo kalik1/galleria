@@ -12,7 +12,8 @@ import { currentCluster, kreq } from './client';
 export type DiscoveryRead = (status: number) => boolean | null;
 
 /** 200: served; 404: not; anything else (a 403, a timeout) is unknown. */
-export const servedOrNot: DiscoveryRead = status => (status === 200 ? true : status === 404 ? false : null);
+export const servedOrNot: DiscoveryRead = status =>
+  status === 200 ? true : status === 404 ? false : null;
 
 const cache = new Map<string, Promise<boolean | null>>();
 
@@ -24,7 +25,10 @@ export function forgetDiscovery() {
 }
 
 /** Whether the current cluster serves `group`, as `read` takes the answer; kept for the session unless unknown. */
-export function apiGroupServed(group: string, read: DiscoveryRead = servedOrNot): Promise<boolean | null> {
+export function apiGroupServed(
+  group: string,
+  read: DiscoveryRead = servedOrNot
+): Promise<boolean | null> {
   const key = `${currentCluster()}\n${group}`;
   let p = cache.get(key);
   if (!p) {
@@ -43,7 +47,10 @@ export function apiGroupServed(group: string, read: DiscoveryRead = servedOrNot)
 }
 
 /** Whether the current cluster serves `group`; null until discovery answers, or when it cannot tell. `read`: a module-level function. */
-export function useApiGroupServed(group: string, read: DiscoveryRead = servedOrNot): boolean | null {
+export function useApiGroupServed(
+  group: string,
+  read: DiscoveryRead = servedOrNot
+): boolean | null {
   const [on, setOn] = React.useState<boolean | null>(null);
   const [n, again] = React.useReducer((x: number) => x + 1, 0);
   const cluster = currentCluster();

@@ -11,10 +11,21 @@ import { useSettings } from '../shell/settings';
 import { RadioRows } from './form';
 import { Action } from './kit';
 
-export function PickTarget({ title, close, onPick }: { title: string; close: () => void; onPick: (t: GitTarget) => void }) {
+export function PickTarget({
+  title,
+  close,
+  onPick,
+}: {
+  title: string;
+  close: () => void;
+  onPick: (t: GitTarget) => void;
+}) {
   const targets = useGitTargets();
   const [settings] = useSettings();
-  const [name, setName] = React.useState(targets.items.find(t => t.metadata.name === settings.gitTarget)?.metadata.name ?? targets.items[0]?.metadata.name);
+  const [name, setName] = React.useState(
+    targets.items.find(t => t.metadata.name === settings.gitTarget)?.metadata.name ??
+      targets.items[0]?.metadata.name
+  );
   const only = targets.items.length === 1 ? targets.items[0] : null;
   const done = React.useRef(false);
   React.useEffect(() => {
@@ -33,7 +44,13 @@ export function PickTarget({ title, close, onPick }: { title: string; close: () 
           label="Repository"
           value={name}
           onChange={setName}
-          choices={targets.items.map(t => ({ value: t.metadata.name, title: t.metadata.name, text: `${t.spec.url}, branch ${branchOf(t)}${pathOfTarget(t) ? `, under ${pathOfTarget(t)}` : ''}` }))}
+          choices={targets.items.map(t => ({
+            value: t.metadata.name,
+            title: t.metadata.name,
+            text: `${t.spec.url}, branch ${branchOf(t)}${
+              pathOfTarget(t) ? `, under ${pathOfTarget(t)}` : ''
+            }`,
+          }))}
         />
       </DialogContent>
       <DialogActions>

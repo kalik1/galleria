@@ -29,7 +29,10 @@ function load(): Settings {
   }
 }
 
-const Ctx = React.createContext<[Settings, (p: Partial<Settings>) => void]>([DEFAULTS, () => undefined]);
+const Ctx = React.createContext<[Settings, (p: Partial<Settings>) => void]>([
+  DEFAULTS,
+  () => undefined,
+]);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [s, setS] = React.useState<Settings>(load);
@@ -44,7 +47,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
-  const value = React.useMemo(() => [s, update] as [Settings, (p: Partial<Settings>) => void], [s, update]);
+  const value = React.useMemo(
+    () => [s, update] as [Settings, (p: Partial<Settings>) => void],
+    [s, update]
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

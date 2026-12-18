@@ -17,7 +17,8 @@ export function parseValues(text: string): { values: Values; error: string | nul
   try {
     const v = yaml.load(text);
     if (v === undefined || v === null) return { values: {}, error: null };
-    if (typeof v !== 'object' || Array.isArray(v)) return { values: {}, error: 'Values are a map: "key: value" lines.' };
+    if (typeof v !== 'object' || Array.isArray(v))
+      return { values: {}, error: 'Values are a map: "key: value" lines.' };
     return { values: v as Values, error: null };
   } catch (e) {
     return { values: {}, error: (e as Error).message.split('\n')[0] };
@@ -100,7 +101,10 @@ export function schemaAt(schema: any, path: Path): any {
   let s = resolve(schema, schema);
   for (const k of path) {
     if (!s) return undefined;
-    const next = s.properties?.[k] ?? (typeof k === 'number' ? s.items : undefined) ?? (plain(s.additionalProperties) ? s.additionalProperties : undefined);
+    const next =
+      s.properties?.[k] ??
+      (typeof k === 'number' ? s.items : undefined) ??
+      (plain(s.additionalProperties) ? s.additionalProperties : undefined);
     s = resolve(schema, next);
   }
   return s;
@@ -109,7 +113,13 @@ export function schemaAt(schema: any, path: Path): any {
 function resolve(root: any, s: any, depth = 0): any {
   if (!s || typeof s !== 'object' || !s.$ref || depth > 8) return s;
   if (!String(s.$ref).startsWith('#/')) return { ...s, $ref: undefined };
-  const t = getAt(root, String(s.$ref).slice(2).split('/').map(k => decodeURIComponent(k.replace(/~1/g, '/').replace(/~0/g, '~'))));
+  const t = getAt(
+    root,
+    String(s.$ref)
+      .slice(2)
+      .split('/')
+      .map(k => decodeURIComponent(k.replace(/~1/g, '/').replace(/~0/g, '~')))
+  );
   return resolve(root, t ? { ...t, ...s, $ref: t.$ref } : undefined, depth + 1);
 }
 
@@ -153,7 +163,10 @@ export function commentsOf(text: string): Record<string, string> {
     const path = stack.map(s => s.key).join('.');
     const rest = m[4] ?? '';
     const tail = /(?:^|\s)#\s*(?:--\s*)?(.+)$/.exec(rest);
-    const words = block.filter(b => !/^[\w.-]+:(\s|$)|^- |^[{[]/.test(b)).join(' ').trim();
+    const words = block
+      .filter(b => !/^[\w.-]+:(\s|$)|^- |^[{[]/.test(b))
+      .join(' ')
+      .trim();
     if (!out[path] && (words || tail)) out[path] = words || (tail as RegExpExecArray)[1];
     if (/^[|>][+-]?\d*\s*(#.*)?$/.test(rest)) scalarIndent = indent;
     block = [];
@@ -202,15 +215,24 @@ function typeOf(key: string, d: any, s: any): FieldType {
   if (Array.isArray(s?.enum) && s.enum.every((x: any) => typeof x !== 'object')) return 'enum';
   if (st === 'boolean' || typeof d === 'boolean') return 'boolean';
   if (st === 'integer' || st === 'number' || typeof d === 'number') return 'number';
-  if (Array.isArray(d) || st === 'array') return (d ?? []).every((x: any) => typeof x === 'string') && (d?.length || s?.items?.type === 'string') ? 'list' : 'yaml';
-  if (typeof d === 'string' || st === 'string') return SECRET.test(key) && !/^existing/i.test(key) ? 'password' : 'string';
+  if (Array.isArray(d) || st === 'array')
+    return (d ?? []).every((x: any) => typeof x === 'string') &&
+      (d?.length || s?.items?.type === 'string')
+      ? 'list'
+      : 'yaml';
+  if (typeof d === 'string' || st === 'string')
+    return SECRET.test(key) && !/^existing/i.test(key) ? 'password' : 'string';
   return d === null || d === undefined ? (st === 'object' ? 'yaml' : 'string') : 'yaml';
 }
 
 const DEPTH = 6;
 
 /** The form of a chart: one group per top-level map, and "General" for what stands alone. */
-export function fieldGroups(defaults: Values, schema: any, comments: Record<string, string>): FieldGroup[] {
+export function fieldGroups(
+  defaults: Values,
+  schema: any,
+  comments: Record<string, string>
+): FieldGroup[] {
   const general: FieldGroup = { name: '', fields: [] };
   const groups: FieldGroup[] = [];
   const walk = (d: any, s: any, path: string[], into: ValueField[]) => {
@@ -227,7 +249,10 @@ export function fieldGroups(defaults: Values, schema: any, comments: Record<stri
       into.push({
         path: p,
         key: p.join('.'),
-        label: p.slice(Math.min(1, p.length - 1)).map(humanize).join(' / '),
+        label: p
+          .slice(Math.min(1, p.length - 1))
+          .map(humanize)
+          .join(' / '),
         type: typeOf(k, v, sub),
         default: v,
         help: comments[p.join('.')] || sub?.description || sub?.title,
@@ -254,7 +279,12 @@ export function fieldGroups(defaults: Values, schema: any, comments: Record<stri
   return [...(general.fields.length ? [general] : []), ...groups];
 }
 
-export function filterGroups(groups: FieldGroup[], q: string, over: Values, changedOnly: boolean): FieldGroup[] {
+export function filterGroups(
+  groups: FieldGroup[],
+  q: string,
+  over: Values,
+  changedOnly: boolean
+): FieldGroup[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return groups
     .map(g => ({
@@ -280,7 +310,10 @@ export interface Shortcut {
 }
 
 /** The web address shortcut: the ingress maps the common charts have (helm create's, Bitnami's, a plain host list). */
-export function webShortcut(defaults: Values, opts: { host: string; className?: string; annotations?: Record<string, string> }): Shortcut | null {
+export function webShortcut(
+  defaults: Values,
+  opts: { host: string; className?: string; annotations?: Record<string, string> }
+): Shortcut | null {
   const found: string[][] = [];
   const walk = (d: any, path: string[]) => {
     if (!plain(d) || path.length > 3) return;
@@ -297,7 +330,8 @@ export function webShortcut(defaults: Values, opts: { host: string; className?: 
   const apply = (over: Values) => {
     let o = setAt(over, [...at, 'enabled'], true);
     if (opts.className) {
-      const key = 'ingressClassName' in d ? 'ingressClassName' : 'className' in d ? 'className' : null;
+      const key =
+        'ingressClassName' in d ? 'ingressClassName' : 'className' in d ? 'className' : null;
       if (key) o = setAt(o, [...at, key], opts.className);
     }
     if ('hostname' in d) o = setAt(o, [...at, 'hostname'], opts.host);
@@ -306,7 +340,11 @@ export function webShortcut(defaults: Values, opts: { host: string; className?: 
       const first = d.hosts[0];
       o = setAt(o, [...at, 'hosts'], [plain(first) ? { ...first, host: opts.host } : opts.host]);
     } else o = setAt(o, [...at, 'hosts'], [opts.host]);
-    if (opts.annotations) o = setAt(o, [...at, 'annotations'], { ...(getAt(o, [...at, 'annotations']) ?? {}), ...opts.annotations });
+    if (opts.annotations)
+      o = setAt(o, [...at, 'annotations'], {
+        ...(getAt(o, [...at, 'annotations']) ?? {}),
+        ...opts.annotations,
+      });
     return o;
   };
   return {
@@ -314,7 +352,9 @@ export function webShortcut(defaults: Values, opts: { host: string; className?: 
     label: `Open it at ${opts.host}`,
     help: `Turns on ${at.join('.')} with this address.`,
     apply,
-    on: over => getAt(over, [...at, 'enabled']) === true && JSON.stringify(getAt(over, at)).includes(opts.host),
+    on: over =>
+      getAt(over, [...at, 'enabled']) === true &&
+      JSON.stringify(getAt(over, at)).includes(opts.host),
   };
 }
 
@@ -333,7 +373,9 @@ export function storageShortcut(defaults: Values, className: string): Shortcut |
   return {
     id: 'storageClass',
     label: `Keep its data on ${className}`,
-    help: `Sets ${found.length === 1 ? found[0].join('.') : `${found.length} storage class fields`}.`,
+    help: `Sets ${
+      found.length === 1 ? found[0].join('.') : `${found.length} storage class fields`
+    }.`,
     apply: over => found.reduce((o, p) => setAt(o, p, className), over),
     on: over => found.every(p => getAt(over, p) === className),
   };
@@ -347,12 +389,16 @@ export function secretsIn(o: any, base = ''): string[] {
   if (Array.isArray(o)) return o.flatMap((x, i) => secretsIn(x, `${base}[${i}]`));
   if (!o || typeof o !== 'object') return [];
   // An environment variable: its name says what its value is.
-  const env = typeof o.name === 'string' && typeof o.value === 'string' && o.value && SECRET.test(o.name) ? [`${base} (${o.name})`] : [];
+  const env =
+    typeof o.name === 'string' && typeof o.value === 'string' && o.value && SECRET.test(o.name)
+      ? [`${base} (${o.name})`]
+      : [];
   return [
     ...env,
     ...Object.entries(o).flatMap(([k, v]) => {
       const p = base ? `${base}.${k}` : k;
-      if (typeof v === 'string') return v && SECRET.test(k) && !/^existing/i.test(k) && !/^(\$|\{\{|<)/.test(v) ? [p] : [];
+      if (typeof v === 'string')
+        return v && SECRET.test(k) && !/^existing/i.test(k) && !/^(\$|\{\{|<)/.test(v) ? [p] : [];
       return secretsIn(v, p);
     }),
   ];

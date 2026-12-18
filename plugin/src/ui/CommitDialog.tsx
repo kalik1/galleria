@@ -18,7 +18,16 @@ import { CommitResult, commitTree, readTree } from '../api/hub';
 import { runTask } from '../api/tasks';
 import { refreshPatch } from '../model/argo';
 import { count } from '../model/format';
-import { branchOf, changesFrom, findRoot, GitFile, GitTarget, rootApplication, secretsOf, Tree } from '../model/git';
+import {
+  branchOf,
+  changesFrom,
+  findRoot,
+  GitFile,
+  GitTarget,
+  rootApplication,
+  secretsOf,
+  Tree,
+} from '../model/git';
 import { Until } from '../model/tasks';
 import { G, Obj } from '../model/types';
 import { Diff } from './Code';
@@ -63,10 +72,19 @@ export function previewCommit(o: CommitOptions): Promise<CommitResult | null> {
 
 /** Asks Argo CD to read a repository again, now. Its own polling would take three minutes. */
 export function refreshApplication(app: Obj, hard = false): Promise<unknown> {
-  return kmerge(objPath(`${G.argo}/v1alpha1`, 'applications', app.metadata.name, app.metadata.namespace), refreshPatch(hard));
+  return kmerge(
+    objPath(`${G.argo}/v1alpha1`, 'applications', app.metadata.name, app.metadata.namespace),
+    refreshPatch(hard)
+  );
 }
 
-function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitResult | null) => void }) {
+function CommitDialog({
+  o,
+  onClose,
+}: {
+  o: CommitOptions;
+  onClose: (r: CommitResult | null) => void;
+}) {
   const t = useTokens();
   const [tree, setTree] = React.useState<Tree | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -103,7 +121,9 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
   const open = React.useMemo(
     () =>
       secretsOf(
-        changes.filter(c => c.content !== null).map(c => ({ path: c.path, content: c.content as string })),
+        changes
+          .filter(c => c.content !== null)
+          .map(c => ({ path: c.path, content: c.content as string })),
         changes.filter(c => c.base).map(c => ({ path: c.path, content: c.base as string }))
       ),
     [changes]
@@ -118,20 +138,36 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
         {
           title: o.title,
           target: { kind: 'GitTarget', name },
-          detail: `${mode === 'Direct' ? 'commit to' : 'pull request for'} ${o.target.spec.url} ${branchOf(o.target)}`,
+          detail: `${mode === 'Direct' ? 'commit to' : 'pull request for'} ${
+            o.target.spec.url
+          } ${branchOf(o.target)}`,
           untilFrom: () => (mode === 'Direct' && (root || deploy) ? o.until : undefined),
         },
         async () => {
-          const done = await commitTree(name, { message: (message ?? '').trim() || o.message, mode, changes });
+          const done = await commitTree(name, {
+            message: (message ?? '').trim() || o.message,
+            mode,
+            changes,
+          });
           if (mode === 'Direct') {
-            if (o.after) await o.after();
             if (o.argo && root) await refreshApplication(root).catch(() => undefined);
-            else if (o.argo && deploy) await kpost(objPath(`${G.argo}/v1alpha1`, 'applications', undefined, o.argo.namespace), rootApplication(o.target, o.argo.namespace));
+            else if (o.argo && deploy)
+              await kpost(
+                objPath(`${G.argo}/v1alpha1`, 'applications', undefined, o.argo.namespace),
+                rootApplication(o.target, o.argo.namespace)
+              );
             refetch('applications');
+            if (o.after) await o.after();
           }
           return done;
         },
-        x => x.note || (x.unchanged ? 'Nothing to commit: the repository already says this' : x.pullRequest ? 'Pull request opened: it applies when it is merged' : `Committed ${(x.sha ?? '').slice(0, 7)}`)
+        x =>
+          x.note ||
+          (x.unchanged
+            ? 'Nothing to commit: the repository already says this'
+            : x.pullRequest
+            ? 'Pull request opened: it applies when it is merged'
+            : `Committed ${(x.sha ?? '').slice(0, 7)}`)
       );
       o.onDone?.(r);
       if (r.pullRequest) setResult(r);
@@ -148,14 +184,21 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose(result)} maxWidth="md" fullWidth aria-labelledby="galleria-commit-title">
+    <Dialog
+      open
+      onClose={() => !busy && onClose(result)}
+      maxWidth="md"
+      fullWidth
+      aria-labelledby="galleria-commit-title"
+    >
       <DialogTitle id="galleria-commit-title" sx={{ fontSize: t.type.title }}>
         {o.title}
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {result ? (
           <Notice tone="ok" title="The pull request is open">
-            Nothing changes in the cluster until it is merged. <Ext href={result.pullRequest as string}>Open it</Ext>
+            Nothing changes in the cluster until it is merged.{' '}
+            <Ext href={result.pullRequest as string}>Open it</Ext>
           </Notice>
         ) : (
           <>
@@ -166,18 +209,31 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
               </Notice>
             )}
             {!!o.consequences?.length && (
-              <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: t.type.body, lineHeight: 1.55, maxWidth: '75ch' }}>
+              <Box
+                component="ul"
+                sx={{ m: 0, pl: 2.5, fontSize: t.type.body, lineHeight: 1.55, maxWidth: '75ch' }}
+              >
                 {o.consequences.map((c, i) => (
                   <li key={i}>{c}</li>
                 ))}
               </Box>
             )}
-            {(error || problem) && <Failed what={tree ? 'It was not committed' : 'The repository cannot be read'} error={(error ?? problem) as string} again={tree ? undefined : read} />}
+            {(error || problem) && (
+              <Failed
+                what={tree ? 'It was not committed' : 'The repository cannot be read'}
+                error={(error ?? problem) as string}
+                again={tree ? undefined : read}
+              />
+            )}
             {!tree && !error && <Loading label="Reading the repository" />}
             {tree && (
               <>
                 <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-                  {changes.length ? `${count(changes.length, 'file')} in ${o.target.spec.url}, branch ${branchOf(o.target)}.` : 'The repository already says exactly this: there is nothing to commit.'}
+                  {changes.length
+                    ? `${count(changes.length, 'file')} in ${o.target.spec.url}, branch ${branchOf(
+                        o.target
+                      )}.`
+                    : 'The repository already says exactly this: there is nothing to commit.'}
                 </Box>
                 {changes.map(c => (
                   <Box key={c.path}>
@@ -185,24 +241,46 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
                       {c.content === null ? 'Delete ' : c.base ? 'Change ' : 'Add '}
                       <Mono>{c.path}</Mono>
                     </Box>
-                    <Diff before={c.base ?? ''} after={c.content ?? ''} label={`Change of ${c.path}`} maxHeight={changes.length > 2 ? 190 : 300} />
+                    <Diff
+                      before={c.base ?? ''}
+                      after={c.content ?? ''}
+                      label={`Change of ${c.path}`}
+                      maxHeight={changes.length > 2 ? 190 : 300}
+                    />
                   </Box>
                 ))}
                 {open.length > 0 && (
                   <Notice tone="err" title="This writes passwords into the repository">
                     <Box>
-                      Whoever can read it, now or later, can read <b>{open.slice(0, 6).join(', ')}</b>
-                      {open.length > 6 ? ` and ${open.length - 6} more` : ''}. Better: keep them in a Secret of the cluster and name it in the settings (most charts have a setting such as existingSecret), or use Sealed Secrets or External Secrets.
+                      Whoever can read it, now or later, can read{' '}
+                      <b>{open.slice(0, 6).join(', ')}</b>
+                      {open.length > 6 ? ` and ${open.length - 6} more` : ''}. Better: keep them in
+                      a Secret of the cluster and name it in the settings (most charts have a
+                      setting such as existingSecret), or use Sealed Secrets or External Secrets.
                     </Box>
-                    <Box component="label" sx={{ display: 'flex', gap: 1, mt: 0.75, cursor: 'pointer' }}>
-                      <input id="commit-known" type="checkbox" checked={known} onChange={e => setKnown(e.target.checked)} /> Write them anyway
+                    <Box
+                      component="label"
+                      sx={{ display: 'flex', gap: 1, mt: 0.75, cursor: 'pointer' }}
+                    >
+                      <input
+                        id="commit-known"
+                        type="checkbox"
+                        checked={known}
+                        onChange={e => setKnown(e.target.checked)}
+                      />{' '}
+                      Write them anyway
                     </Box>
                   </Notice>
                 )}
                 {changes.length > 0 && (
                   <>
                     <Field label="Message" id="commit-message">
-                      <TextInput id="commit-message" value={message} onChange={setMessage} width="100%" />
+                      <TextInput
+                        id="commit-message"
+                        value={message}
+                        onChange={setMessage}
+                        width="100%"
+                      />
                     </Field>
                     <RadioRows<'Direct' | 'PullRequest'>
                       name="mode"
@@ -210,19 +288,49 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
                       value={mode}
                       onChange={setMode}
                       choices={[
-                        { value: 'Direct', title: `Commit to ${branchOf(o.target)}`, text: 'It takes effect as soon as Argo CD reads it.' },
-                        { value: 'PullRequest', title: 'Open a pull request', text: 'Someone reviews it; merging applies it.', reason: canPr ? null : 'This repository has no known forge: set GitHub, GitLab or Gitea in its settings.' },
+                        {
+                          value: 'Direct',
+                          title: `Commit to ${branchOf(o.target)}`,
+                          text: 'It takes effect as soon as Argo CD reads it.',
+                        },
+                        {
+                          value: 'PullRequest',
+                          title: 'Open a pull request',
+                          text: 'Someone reviews it; merging applies it.',
+                          reason: canPr
+                            ? null
+                            : 'This repository has no known forge: set GitHub, GitLab or Gitea in its settings.',
+                        },
                       ]}
                     />
                   </>
                 )}
                 {needsRoot && mode === 'Direct' && (
-                  <Box component="label" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', fontSize: t.type.body, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={deploy} onChange={e => setDeploy(e.target.checked)} style={{ marginTop: 4 }} />
+                  <Box
+                    component="label"
+                    sx={{
+                      display: 'flex',
+                      gap: 1,
+                      alignItems: 'flex-start',
+                      fontSize: t.type.body,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={deploy}
+                      onChange={e => setDeploy(e.target.checked)}
+                      style={{ marginTop: 4 }}
+                    />
                     <span>
                       Let Argo CD deploy what this repository holds
-                      <Box component="span" sx={{ display: 'block', fontSize: t.type.small, color: t.muted }}>
-                        Nothing deploys it yet. This creates one application, galleria-{name}, that follows {branchOf(o.target)}: without it the commit changes nothing in the cluster.
+                      <Box
+                        component="span"
+                        sx={{ display: 'block', fontSize: t.type.small, color: t.muted }}
+                      >
+                        Nothing deploys it yet. This creates one application, galleria-{name}, that
+                        follows {branchOf(o.target)}: without it the commit changes nothing in the
+                        cluster.
                       </Box>
                     </span>
                   </Box>
@@ -237,7 +345,16 @@ function CommitDialog({ o, onClose }: { o: CommitOptions; onClose: (r: CommitRes
           {result || (tree && !changes.length) ? 'Close' : 'Cancel'}
         </Action>
         {!result && changes.length > 0 && (
-          <Action variant="contained" color={o.danger ? 'error' : 'primary'} onClick={commit} reason={open.length && !known ? 'Passwords would be in the clear in the repository' : null} disabled={busy} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}>
+          <Action
+            variant="contained"
+            color={o.danger ? 'error' : 'primary'}
+            onClick={commit}
+            reason={
+              open.length && !known ? 'Passwords would be in the clear in the repository' : null
+            }
+            disabled={busy}
+            startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}
+          >
             {mode === 'PullRequest' ? 'Open the pull request' : o.action ?? 'Commit'}
           </Action>
         )}

@@ -1,0 +1,34 @@
+# Galleria on a k4all cluster: ClusterConfig componentOverrides for the
+# headlamp component. The k4all operator merges these lists with its own by
+# name, so only Galleria's entries are here. If you already override
+# Headlamp for another plugin, add these three entries to your lists: a
+# merge patch replaces them.
+#
+#   kubectl patch clusterconfig k4all-cluster-config --type merge \
+#     --patch-file k4all-headlamp-overrides.yaml
+#
+# The hub and the roles: open Galleria, Setup, or
+#   kubectl apply --server-side -k distribution/hub
+spec:
+  componentOverrides:
+    headlamp:
+      values:
+        initContainers:
+          - name: galleria-plugin
+            image: ghcr.io/kalik1/galleria-headlamp-plugin:0.1.0
+            imagePullPolicy: IfNotPresent
+            command: [sh, -c, "cp -R /plugins/galleria-headlamp-plugin/. /galleria-plugin/"]
+            resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 100
+              runAsGroup: 101
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: [ALL]}
+              seccompProfile: {type: RuntimeDefault}
+            volumeMounts: [{name: galleria-plugin, mountPath: /galleria-plugin}]
+        volumes:
+          - {name: galleria-plugin, emptyDir: {sizeLimit: 16Mi}}
+        volumeMounts:
+          - {name: galleria-plugin, mountPath: /headlamp/plugins/galleria-headlamp-plugin, readOnly: true}

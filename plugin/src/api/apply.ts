@@ -27,10 +27,20 @@ export function pluralOf(o: Pick<Obj, 'kind'>): string {
 
 /** Path of the object (or of its collection for create). */
 export function pathOf(o: Obj, collection = false): string {
-  return objPath(o.apiVersion ?? 'v1', pluralOf(o), collection ? undefined : o.metadata.name, o.metadata.namespace);
+  return objPath(
+    o.apiVersion ?? 'v1',
+    pluralOf(o),
+    collection ? undefined : o.metadata.name,
+    o.metadata.namespace
+  );
 }
 
-export async function applyChange(op: ChangeOp, obj: Obj, dryRun = false, before?: Obj | null): Promise<Obj | unknown> {
+export async function applyChange(
+  op: ChangeOp,
+  obj: Obj,
+  dryRun = false,
+  before?: Obj | null
+): Promise<Obj | unknown> {
   const r = await write(op, obj, dryRun, before);
   if (!dryRun && r !== NOTHING) wrote(obj.kind ?? '');
   return r === NOTHING ? obj : r;
@@ -39,7 +49,12 @@ export async function applyChange(op: ChangeOp, obj: Obj, dryRun = false, before
 /** An update that changes nothing is not sent. */
 const NOTHING = Symbol('nothing');
 
-async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | null): Promise<unknown> {
+async function write(
+  op: ChangeOp,
+  obj: Obj,
+  dryRun: boolean,
+  before?: Obj | null
+): Promise<unknown> {
   const q = dryRun ? { ...DRY_RUN } : undefined;
   // A Secret is never PUT: created, or its keys merged (writeSecretKeys).
   if (obj.kind === 'Secret' && op !== 'delete') {
@@ -56,8 +71,13 @@ async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | nul
     } catch (e) {
       const err = e as { status?: number; message?: string };
       // A failed "test" is a bare 422 (schema errors name the field instead).
-      if (err.status === 422 && /rejected our request due to an error in our request/i.test(err.message ?? '')) {
-        const x = new Error('Changed meanwhile - someone changed these fields since this page read them: reload and try again') as Error & { status?: number };
+      if (
+        err.status === 422 &&
+        /rejected our request due to an error in our request/i.test(err.message ?? '')
+      ) {
+        const x = new Error(
+          'Changed meanwhile - someone changed these fields since this page read them: reload and try again'
+        ) as Error & { status?: number };
         x.status = 409;
         throw x;
       }
@@ -69,17 +89,29 @@ async function write(op: ChangeOp, obj: Obj, dryRun: boolean, before?: Obj | nul
 
 /** The Secret as Galleria sends it: v1, no resourceVersion. */
 function secretBody(secret: Obj): Obj {
-  return { ...secret, apiVersion: 'v1', kind: 'Secret', metadata: { ...secret.metadata, resourceVersion: undefined } };
+  return {
+    ...secret,
+    apiVersion: 'v1',
+    kind: 'Secret',
+    metadata: { ...secret.metadata, resourceVersion: undefined },
+  };
 }
 
 /** The merge patch that writes a Secret's keys and nothing else (its other keys, labels and owners stay). */
-export function secretKeysPatch(secret: Obj): { stringData?: Record<string, string>; data?: Record<string, string> } {
+export function secretKeysPatch(secret: Obj): {
+  stringData?: Record<string, string>;
+  data?: Record<string, string>;
+} {
   const s = secret as Obj & { stringData?: Record<string, string>; data?: Record<string, string> };
-  return { ...(s.stringData ? { stringData: s.stringData } : {}), ...(s.data ? { data: s.data } : {}) };
+  return {
+    ...(s.stringData ? { stringData: s.stringData } : {}),
+    ...(s.data ? { data: s.data } : {}),
+  };
 }
 
 /** The keys a Secret write sets. */
-export const secretKeys = (secret: Obj): string[] => Object.keys({ ...(secret as any).data, ...(secret as any).stringData });
+export const secretKeys = (secret: Obj): string[] =>
+  Object.keys({ ...(secret as any).data, ...(secret as any).stringData });
 
 /**
  * Whether a Secret exists, without reading it: a dry-run create of an empty
@@ -102,7 +134,11 @@ export async function secretExists(name: string, namespace: string): Promise<boo
  * only. Never a PUT. The answer is dropped: no credential reaches a view or
  * the activity log.
  */
-export async function writeSecretKeys(secret: Obj, dryRun = false, exists?: boolean | null): Promise<'created' | 'replaced'> {
+export async function writeSecretKeys(
+  secret: Obj,
+  dryRun = false,
+  exists?: boolean | null
+): Promise<'created' | 'replaced'> {
   const q = dryRun ? { ...DRY_RUN } : undefined;
   const body = secretBody(secret);
   if (exists !== true) {

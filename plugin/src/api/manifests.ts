@@ -17,7 +17,9 @@ export const HUB_VERSION = '0.1.0';
 
 async function unzip(b64: string): Promise<string> {
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return new Response(
+    new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  ).text();
 }
 
 export const hubObjects = () => unzip(HUB).then(t => parseManifest(t).objects);
@@ -26,12 +28,24 @@ export const olmObjects = () => unzip(OLM).then(t => parseManifest(t).objects);
 const sleep = (ms: number) => new Promise(r => window.setTimeout(r, ms));
 
 const applyOne = (o: Obj) =>
-  kreq(pathOf(o), { method: 'PATCH', body: JSON.stringify(o), contentType: 'application/apply-patch+yaml', query: { fieldManager: 'galleria', force: 'true' } });
+  kreq(pathOf(o), {
+    method: 'PATCH',
+    body: JSON.stringify(o),
+    contentType: 'application/apply-patch+yaml',
+    query: { fieldManager: 'galleria', force: 'true' },
+  });
 
 /** Applies every object; one whose kind or namespace is not there yet is tried again for a while. */
-export async function applyAll(objects: Obj[], step: (done: number, what: string) => void): Promise<void> {
-  const rank = (o: Obj) => (o.kind === 'CustomResourceDefinition' ? 0 : o.kind === 'Namespace' ? 1 : 2);
-  const sorted = objects.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map(x => x.o);
+export async function applyAll(
+  objects: Obj[],
+  step: (done: number, what: string) => void
+): Promise<void> {
+  const rank = (o: Obj) =>
+    o.kind === 'CustomResourceDefinition' ? 0 : o.kind === 'Namespace' ? 1 : 2;
+  const sorted = objects
+    .map((o, i) => ({ o, i }))
+    .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i)
+    .map(x => x.o);
   let n = 0;
   for (const o of sorted) {
     step(n, `${o.kind} ${o.metadata.name}`);
@@ -41,8 +55,19 @@ export async function applyAll(objects: Obj[], step: (done: number, what: string
         break;
       } catch (e: any) {
         // A kind just defined answers 404 until it is served, a webhook that starts answers 500.
-        if (left > 0 && !/typed patch|invalid/i.test(e?.message ?? '') && (e?.status === 404 || e?.status === 500 || e?.status === 503 || /no matches|not found/i.test(e?.message ?? ''))) await sleep(1500);
-        else throw Object.assign(new Error(`${o.kind} ${o.metadata.name}: ${errorText(e)}`), { status: e?.status });
+        if (
+          left > 0 &&
+          !/typed patch|invalid/i.test(e?.message ?? '') &&
+          (e?.status === 404 ||
+            e?.status === 500 ||
+            e?.status === 503 ||
+            /no matches|not found/i.test(e?.message ?? ''))
+        )
+          await sleep(1500);
+        else
+          throw Object.assign(new Error(`${o.kind} ${o.metadata.name}: ${errorText(e)}`), {
+            status: e?.status,
+          });
       }
     }
     n++;
@@ -53,7 +78,10 @@ export async function applyAll(objects: Obj[], step: (done: number, what: string
 }
 
 /** Deletes objects in the opposite order; what is gone already is fine. */
-export async function deleteAll(objects: Obj[], step: (done: number, what: string) => void): Promise<void> {
+export async function deleteAll(
+  objects: Obj[],
+  step: (done: number, what: string) => void
+): Promise<void> {
   let n = 0;
   for (const o of [...objects].reverse()) {
     step(n++, `${o.kind} ${o.metadata.name}`);

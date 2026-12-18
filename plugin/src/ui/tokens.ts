@@ -49,7 +49,13 @@ export interface GalleriaTokens {
   font: { mono: string };
   /** The type scale (rem). */
   /** verdict is responsive (sx only): smaller on a phone, where six lines of it would push the band's content off the screen. */
-  type: { verdict: { xs: string; sm: string }; title: string; section: string; body: string; small: string };
+  type: {
+    verdict: { xs: string; sm: string };
+    title: string;
+    section: string;
+    body: string;
+    small: string;
+  };
 }
 
 const alpha = (hex: string, a: number) =>
@@ -87,7 +93,13 @@ export function galleriaTokens(theme: Theme): GalleriaTokens {
     font: {
       mono: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
     },
-    type: { verdict: { xs: '1.125rem', sm: '1.375rem' }, title: '1.25rem', section: '1rem', body: '0.875rem', small: '0.75rem' },
+    type: {
+      verdict: { xs: '1.125rem', sm: '1.375rem' },
+      title: '1.25rem',
+      section: '1rem',
+      body: '0.875rem',
+      small: '0.75rem',
+    },
   };
 }
 

@@ -25,14 +25,35 @@ export default function GitView({ a }: ViewProps) {
   if (a) {
     const t = targets.items.find(x => x.metadata.name === a);
     if (t) return <TargetPage key={a} target={t} />;
-    return <Page>{targets.loaded ? <Empty icon="mdi:source-repository" title={`No repository is connected as ${a}`} action={<LinkAction to={hrefFor('git')}>See all</LinkAction>} /> : <Loading />}</Page>;
+    return (
+      <Page>
+        {targets.loaded ? (
+          <Empty
+            icon="mdi:source-repository"
+            title={`No repository is connected as ${a}`}
+            action={<LinkAction to={hrefFor('git')}>See all</LinkAction>}
+          />
+        ) : (
+          <Loading />
+        )}
+      </Page>
+    );
   }
   if (own === false || hub.status === 'absent')
     return (
       <Page>
         <Panel>
-          <Empty icon="mdi:source-branch-sync" title="Git needs Galleria's hub" action={<LinkAction variant="contained" to={hrefFor('setup')}>Open setup</LinkAction>}>
-            The hub is the part of Galleria that runs in the cluster: it reads and writes the repositories, so their tokens never reach a browser.
+          <Empty
+            icon="mdi:source-branch-sync"
+            title="Git needs Galleria's hub"
+            action={
+              <LinkAction variant="contained" to={hrefFor('setup')}>
+                Open setup
+              </LinkAction>
+            }
+          >
+            The hub is the part of Galleria that runs in the cluster: it reads and writes the
+            repositories, so their tokens never reach a browser.
           </Empty>
         </Panel>
       </Page>
@@ -41,7 +62,17 @@ export default function GitView({ a }: ViewProps) {
 }
 
 /** Applications a person installed that no repository holds. */
-export const unsaved = (items: Installed[]) => items.filter(i => i.engine !== 'olmv1' && !i.gitTarget && !i.managedBy && !(i.engine === 'argo' && (!i.chart || i.obj?.metadata.annotations?.['galleria.magesgate.com/git-target'])));
+export const unsaved = (items: Installed[]) =>
+  items.filter(
+    i =>
+      i.engine !== 'olmv1' &&
+      !i.gitTarget &&
+      !i.managedBy &&
+      !(
+        i.engine === 'argo' &&
+        (!i.chart || i.obj?.metadata.annotations?.['galleria.magesgate.com/git-target'])
+      )
+  );
 
 function List() {
   const t = useTokens();
@@ -51,13 +82,24 @@ function List() {
   const apps = inst.items.filter(i => i.engine === 'argo').map(i => i.obj as Obj);
   const loose = unsaved(inst.items);
   const held = inst.items.filter(i => i.gitTarget);
-  if (!targets.loaded) return <Page><Loading /></Page>;
+  if (!targets.loaded)
+    return (
+      <Page>
+        <Loading />
+      </Page>
+    );
   return (
     <Page>
       <Band label="Git" sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <Box sx={{ flex: '1 1 320px' }}>
           <Box component="h1" sx={{ m: 0, fontSize: t.type.verdict, fontWeight: 600 }}>
-            {!targets.items.length ? 'Keep this cluster in Git' : loose.length ? `${count(held.length, 'application')} in Git, ${loose.length} only in the cluster` : held.length ? `All ${held.length === 1 ? 'of it is' : `${held.length} applications are`} in Git` : 'Connected, and still empty'}
+            {!targets.items.length
+              ? 'Keep this cluster in Git'
+              : loose.length
+              ? `${count(held.length, 'application')} in Git, ${loose.length} only in the cluster`
+              : held.length
+              ? `All ${held.length === 1 ? 'of it is' : `${held.length} applications are`} in Git`
+              : 'Connected, and still empty'}
           </Box>
           <Box sx={{ color: t.bandMuted, mt: 0.5, maxWidth: '75ch', fontSize: t.type.body }}>
             {targets.items.length
@@ -65,13 +107,32 @@ function List() {
               : 'Every application becomes a file: you see who changed what, you can go back, and a new cluster can be made from the repository. It works both ways: write to Git from here, or save to Git what the cluster already runs.'}
           </Box>
         </Box>
-        <LinkAction to={hrefFor('git', 'new')} icon="mdi:source-branch-plus" size="medium" variant={targets.items.length ? 'outlined' : 'contained'} sx={targets.items.length ? bandButton(t) : bandPrimaryButton(t)}>
+        <LinkAction
+          to={hrefFor('git', 'new')}
+          icon="mdi:source-branch-plus"
+          size="medium"
+          variant={targets.items.length ? 'outlined' : 'contained'}
+          sx={targets.items.length ? bandButton(t) : bandPrimaryButton(t)}
+        >
           Connect a repository
         </LinkAction>
       </Band>
-      {argo.served === false && <Notice tone="warn" title="Argo CD is not in this cluster" action={<LinkAction to={hrefFor('argo')}>Get Argo CD</LinkAction>}>It is what makes the cluster follow the repository.</Notice>}
+      {argo.served === false && (
+        <Notice
+          tone="warn"
+          title="Argo CD is not in this cluster"
+          action={<LinkAction to={hrefFor('argo')}>Get Argo CD</LinkAction>}
+        >
+          It is what makes the cluster follow the repository.
+        </Notice>
+      )}
       {targets.items.map(x => (
-        <TargetRow key={x.metadata.name} target={x} apps={apps} held={held.filter(i => i.gitTarget === x.metadata.name).length} />
+        <TargetRow
+          key={x.metadata.name}
+          target={x}
+          apps={apps}
+          held={held.filter(i => i.gitTarget === x.metadata.name).length}
+        />
       ))}
       {targets.items.length > 0 && <DataNote />}
     </Page>
@@ -94,7 +155,9 @@ function TargetRow({ target, apps, held }: { target: GitTarget; apps: Obj[]; hel
           </Box>
         </Box>
         <Box sx={{ fontSize: t.type.body }}>{count(held, 'application')}</Box>
-        <StateLabel tone={root ? 'ok' : 'warn'}>{root ? 'Argo CD deploys it' : 'Nothing deploys it yet'}</StateLabel>
+        <StateLabel tone={root ? 'ok' : 'warn'}>
+          {root ? 'Argo CD deploys it' : 'Nothing deploys it yet'}
+        </StateLabel>
         <LinkAction to={gitHref(target.metadata.name)}>Open</LinkAction>
       </Box>
     </Panel>
@@ -105,7 +168,8 @@ function TargetRow({ target, apps, held }: { target: GitTarget; apps: Obj[]; hel
 export function DataNote() {
   return (
     <Notice tone="idle" title="Git keeps what is installed and how, not its data">
-      Databases and files live on volumes: back those up with Velero. To make this cluster again: connect the same repository to the new one, let Argo CD deploy it, then restore the volumes.
+      Databases and files live on volumes: back those up with Velero. To make this cluster again:
+      connect the same repository to the new one, let Argo CD deploy it, then restore the volumes.
     </Notice>
   );
 }

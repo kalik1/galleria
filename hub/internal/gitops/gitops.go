@@ -87,6 +87,18 @@ type Tree struct {
 	Log    []LogItem `json:"log,omitempty"`
 	// Skipped are the files left out: too large, or not text.
 	Skipped []string `json:"skipped,omitempty"`
+	// Pulls are the open pull requests for the branch, when the forge tells.
+	Pulls      []Pull `json:"pulls,omitempty"`
+	PullsError string `json:"pullsError,omitempty"`
+}
+
+// Pull is an open pull request.
+type Pull struct {
+	Number int       `json:"number"`
+	Title  string    `json:"title"`
+	URL    string    `json:"url"`
+	Author string    `json:"author,omitempty"`
+	When   time.Time `json:"when"`
 }
 
 // LogItem is a commit.
@@ -271,6 +283,9 @@ func (s *Service) Read(ctx context.Context, name string) (*Tree, error) {
 		return nil, err
 	}
 	out.Head = head.Hash().String()
+	if out.Pulls, err = openPulls(ctx, se); err != nil {
+		out.PullsError = err.Error()
+	}
 	commit, err := se.repo.CommitObject(head.Hash())
 	if err != nil {
 		return nil, err
@@ -491,15 +506,22 @@ func email(user string) string {
 	return s + "@kubernetes.invalid"
 }
 
-// openPullRequest asks the forge for one.
-func openPullRequest(ctx context.Context, se *session, branch string, req CommitRequest) (string, error) {
+// forge is where a target's pull requests are, and how to ask.
+type forge struct {
+	spec   sources.GitTargetSpec
+	url    string
+	header http.Header
+	client *http.Client
+}
+
+func forgeOf(se *session) (*forge, error) {
 	spec := se.target.Spec
 	if se.token == "" {
-		return "", errors.New("the credentials hold no token")
+		return nil, errors.New("the credentials hold no token")
 	}
 	ep, err := transport.NewEndpoint(spec.URL)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	full := strings.TrimSuffix(strings.Trim(ep.Path, "/"), ".git")
 	scheme := "https"
@@ -511,9 +533,7 @@ func openPullRequest(ctx context.Context, se *session, branch string, req Commit
 		host = fmt.Sprintf("%s:%d", ep.Host, ep.Port)
 	}
 	base := strings.TrimRight(spec.APIURL, "/")
-	var target, key string
-	header := http.Header{}
-	body := map[string]any{"title": strings.TrimSpace(req.Message)}
+	f := &forge{spec: spec, header: http.Header{"User-Agent": {"galleria-hub"}}}
 	switch spec.Provider {
 	case "GitHub":
 		if base == "" {
@@ -522,53 +542,126 @@ func openPullRequest(ctx context.Context, se *session, branch string, req Commit
 				base = scheme + "://" + host + "/api/v3"
 			}
 		}
-		target, key = base+"/repos/"+full+"/pulls", "html_url"
-		header.Set("Authorization", "Bearer "+se.token)
-		header.Set("Accept", "application/vnd.github+json")
-		body["head"], body["base"], body["body"] = branch, spec.Branch, req.Body
+		f.url = base + "/repos/" + full + "/pulls"
+		f.header.Set("Authorization", "Bearer "+se.token)
+		f.header.Set("Accept", "application/vnd.github+json")
 	case "GitLab":
 		if base == "" {
 			base = scheme + "://" + host + "/api/v4"
 		}
-		target, key = base+"/projects/"+url.PathEscape(full)+"/merge_requests", "web_url"
-		header.Set("PRIVATE-TOKEN", se.token)
-		body["source_branch"], body["target_branch"], body["description"], body["remove_source_branch"] = branch, spec.Branch, req.Body, true
+		f.url = base + "/projects/" + url.PathEscape(full) + "/merge_requests"
+		f.header.Set("PRIVATE-TOKEN", se.token)
 	case "Gitea":
 		if base == "" {
 			base = scheme + "://" + host + "/api/v1"
 		}
-		target, key = base+"/repos/"+full+"/pulls", "html_url"
-		header.Set("Authorization", "token "+se.token)
-		body["head"], body["base"], body["body"] = branch, spec.Branch, req.Body
+		f.url = base + "/repos/" + full + "/pulls"
+		f.header.Set("Authorization", "token "+se.token)
 	default:
-		return "", errors.New("the target's provider is Generic, which has no pull requests")
+		return nil, errors.New("the target's provider is Generic, which has no pull requests")
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return "", err
+	f.client, err = fetch.Client(fetch.Options{CABundle: se.ca, Insecure: spec.InsecureSkipTLSVerify, Timeout: 20 * time.Second})
+	return f, err
+}
+
+func (f *forge) do(ctx context.Context, method, query string, body, into any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
 	}
-	hc, err := fetch.Client(fetch.Options{CABundle: se.ca, Insecure: spec.InsecureSkipTLSVerify, Timeout: 20 * time.Second})
+	r, err := http.NewRequestWithContext(ctx, method, f.url+query, rd)
 	if err != nil {
-		return "", err
+		return err
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(b))
-	if err != nil {
-		return "", err
+	r.Header = f.header.Clone()
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
 	}
-	r.Header = header
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("User-Agent", "galleria-hub")
-	res, err := hc.Do(r)
+	res, err := f.client.Do(r)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer res.Body.Close()
-	ans, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	var m map[string]any
-	_ = json.Unmarshal(ans, &m)
-	if res.StatusCode/100 != 2 {
-		return "", fmt.Errorf("the server answered %s: %v", res.Status, m["message"])
+	ans, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return err
 	}
-	u, _ := m[key].(string)
-	return u, nil
+	if res.StatusCode/100 != 2 {
+		var m struct{ Message any }
+		_ = json.Unmarshal(ans, &m)
+		return fmt.Errorf("the server answered %s: %v", res.Status, m.Message)
+	}
+	return json.Unmarshal(ans, into)
+}
+
+// pull is a pull request as GitHub and Gitea, or GitLab, describe it.
+type pull struct {
+	Number    int       `json:"number"`
+	IID       int       `json:"iid"`
+	Title     string    `json:"title"`
+	HTMLURL   string    `json:"html_url"`
+	WebURL    string    `json:"web_url"`
+	CreatedAt time.Time `json:"created_at"`
+	User      struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	Author struct {
+		Name string `json:"name"`
+	} `json:"author"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+	TargetBranch string `json:"target_branch"`
+}
+
+// openPullRequest asks the forge for one.
+func openPullRequest(ctx context.Context, se *session, branch string, req CommitRequest) (string, error) {
+	f, err := forgeOf(se)
+	if err != nil {
+		return "", err
+	}
+	body := map[string]any{"title": strings.TrimSpace(req.Message)}
+	if f.spec.Provider == "GitLab" {
+		body["source_branch"], body["target_branch"], body["description"], body["remove_source_branch"] = branch, f.spec.Branch, req.Body, true
+	} else {
+		body["head"], body["base"], body["body"] = branch, f.spec.Branch, req.Body
+	}
+	var p pull
+	if err := f.do(ctx, http.MethodPost, "", body, &p); err != nil {
+		return "", err
+	}
+	return p.HTMLURL + p.WebURL, nil
+}
+
+// openPulls lists the pull requests that wait for the target's branch.
+func openPulls(ctx context.Context, se *session) ([]Pull, error) {
+	if p := se.target.Spec.Provider; p == "" || p == "Generic" || se.token == "" {
+		return nil, nil
+	}
+	f, err := forgeOf(se)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	q := "?state=open&limit=50&per_page=50"
+	if f.spec.Provider == "GitLab" {
+		q = "?state=opened&per_page=50"
+	}
+	var l []pull
+	if err := f.do(ctx, http.MethodGet, q, nil, &l); err != nil {
+		return nil, err
+	}
+	out := []Pull{}
+	for _, p := range l {
+		if p.Base.Ref+p.TargetBranch != f.spec.Branch {
+			continue
+		}
+		out = append(out, Pull{Number: p.Number + p.IID, Title: p.Title, URL: p.HTMLURL + p.WebURL, Author: p.User.Login + p.Author.Name, When: p.CreatedAt})
+	}
+	return out, nil
 }

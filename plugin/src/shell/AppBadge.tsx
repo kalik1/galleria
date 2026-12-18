@@ -37,9 +37,29 @@ function Badge() {
       }
     >
       <ButtonBase
-        onClick={() => history.push(one ? appHref(one.engine, one.objNamespace, one.name) : hrefFor('installed', undefined, undefined, undefined, { look: '1' }))}
+        onClick={() =>
+          history.push(
+            one
+              ? appHref(one.engine, one.objNamespace, one.name)
+              : hrefFor('installed', undefined, undefined, undefined, { look: '1' })
+          )
+        }
         aria-label={`Applications: ${s.text}. Open Galleria`}
-        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, px: 1, py: 0.5, mx: 0.5, borderRadius: '4px', fontSize: '0.875rem', fontWeight: 500, color: 'inherit', whiteSpace: 'nowrap', '&:hover': { background: 'rgba(127,127,127,0.12)' }, '&:focus-visible': { outline: '2px solid currentColor' } }}
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 0.75,
+          px: 1,
+          py: 0.5,
+          mx: 0.5,
+          borderRadius: '4px',
+          fontSize: '0.875rem',
+          fontWeight: 500,
+          color: 'inherit',
+          whiteSpace: 'nowrap',
+          '&:hover': { background: 'rgba(127,127,127,0.12)' },
+          '&:focus-visible': { outline: '2px solid currentColor' },
+        }}
       >
         <GalleriaMark size={18} tone={s.tone} stroke="currentColor" />
         <Box component="span" sx={{ display: { xs: 'none', lg: 'inline' } }}>

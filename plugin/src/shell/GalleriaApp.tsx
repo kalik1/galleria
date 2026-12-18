@@ -34,7 +34,16 @@ function Main() {
 function Layout() {
   const t = useTokens();
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 480, background: t.sunken, color: t.text }}>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        minHeight: 480,
+        background: t.sunken,
+        color: t.text,
+      }}
+    >
       <TopBar />
       <Main />
       <ActivityStrip />

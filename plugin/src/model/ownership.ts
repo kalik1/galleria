@@ -37,7 +37,8 @@ export const K4ALL_SEED_MANAGER = 'k4all-operator-seed';
 /** The words on a control whose field k4all owns. */
 export const K4ALL_MANAGED = 'Managed by k4all — change it in the k4all addon';
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * A field path as FieldsV1 keys. "spec.mgr.count" or ['spec', 'mgr',
@@ -70,7 +71,10 @@ function valueAt(o: unknown, keys: string[]): unknown {
         return undefined;
       }
       v = k.startsWith('k:')
-        ? v.find(e => isObj(e) && isObj(want) && Object.entries(want).every(([n, x]) => sameJson(e[n], x)))
+        ? v.find(
+            e =>
+              isObj(e) && isObj(want) && Object.entries(want).every(([n, x]) => sameJson(e[n], x))
+          )
         : v.find(e => sameJson(e, want));
     }
     if (v === undefined) return undefined;
@@ -108,12 +112,17 @@ export function fieldManagers(o: Obj | null | undefined, path: string | string[]
   const out: string[] = [];
   for (const e of entries) {
     if (!e || (e.fieldsType && e.fieldsType !== 'FieldsV1')) continue;
-    if (fieldsCover(e.fieldsV1, path, o) && e.manager && !out.includes(e.manager)) out.push(e.manager);
+    if (fieldsCover(e.fieldsV1, path, o) && e.manager && !out.includes(e.manager))
+      out.push(e.manager);
   }
   return out;
 }
 
-export function ownedBy(o: Obj | null | undefined, path: string | string[], manager: string): boolean {
+export function ownedBy(
+  o: Obj | null | undefined,
+  path: string | string[],
+  manager: string
+): boolean {
   return fieldManagers(o, path).includes(manager);
 }
 
@@ -123,7 +132,11 @@ export function ownedByK4all(o: Obj | null | undefined, path: string | string[])
 }
 
 /** True when the field is k4all's: k4all runs the cluster and its operator owns the field. */
-export function k4allOwns(o: Obj | null | undefined, path: string | string[], k4all: boolean): boolean {
+export function k4allOwns(
+  o: Obj | null | undefined,
+  path: string | string[],
+  k4all: boolean
+): boolean {
   return k4all && ownedByK4all(o, path);
 }
 
@@ -135,5 +148,10 @@ export function k4allOwnedFields(o: Obj | null | undefined, paths: string[]): st
 /** The entries of a comma-separated annotation (what k4all added to a shared list, R6). */
 export function k4allAnnotationList(o: Obj | null | undefined, annotation: string): string[] {
   const raw = o?.metadata?.annotations?.[annotation];
-  return typeof raw === 'string' ? raw.split(',').map(s => s.trim()).filter(Boolean) : [];
+  return typeof raw === 'string'
+    ? raw
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+    : [];
 }

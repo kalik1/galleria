@@ -26,8 +26,19 @@ export function LiveStamp() {
   if (!live.at && !live.error) return null;
   const s = Math.max(0, Math.round((Date.now() - live.at) / 1000));
   return (
-    <Box component="span" role="status" title={live.error ?? undefined} sx={{ fontSize: t.type.small, color: live.error ? 'error.main' : t.muted, ...tabular }}>
-      {live.error ? (live.at ? `Last update failed (data from ${s} s ago)` : 'The cluster does not answer') : s < 15 ? 'Live' : `Live ${s} s ago`}
+    <Box
+      component="span"
+      role="status"
+      title={live.error ?? undefined}
+      sx={{ fontSize: t.type.small, color: live.error ? 'error.main' : t.muted, ...tabular }}
+    >
+      {live.error
+        ? live.at
+          ? `Last update failed (data from ${s} s ago)`
+          : 'The cluster does not answer'
+        : s < 15
+        ? 'Live'
+        : `Live ${s} s ago`}
     </Box>
   );
 }
@@ -41,9 +52,24 @@ export function TopBar() {
   const tab = here?.under ?? here?.view ?? 'store';
   return (
     <Box component="header" sx={{ background: t.surface, borderBottom: `1px solid ${t.rule}` }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 2, rowGap: 0.5, px: { xs: 1.5, md: 3 }, pt: 1.25, pb: 0.5, flexWrap: 'wrap' }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          columnGap: 2,
+          rowGap: 0.5,
+          px: { xs: 1.5, md: 3 },
+          pt: 1.25,
+          pb: 0.5,
+          flexWrap: 'wrap',
+        }}
+      >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <GalleriaMark size={24} tone={inst.loaded && inst.items.length ? sum.tone : undefined} stroke={t.dark ? '#A3ADC9' : '#55618A'} />
+          <GalleriaMark
+            size={24}
+            tone={inst.loaded && inst.items.length ? sum.tone : undefined}
+            stroke={t.dark ? '#A3ADC9' : '#55618A'}
+          />
           <Typography component="span" sx={{ fontSize: '1.0625rem', fontWeight: 700 }}>
             Galleria
           </Typography>
@@ -60,7 +86,13 @@ export function TopBar() {
         sx={{
           px: { xs: 0.5, md: 2 },
           minHeight: 40,
-          '& .MuiTab-root': { minHeight: 40, textTransform: 'none', fontSize: t.type.body, px: 1.5, minWidth: 0 },
+          '& .MuiTab-root': {
+            minHeight: 40,
+            textTransform: 'none',
+            fontSize: t.type.body,
+            px: 1.5,
+            minWidth: 0,
+          },
           '& .MuiTab-root.Mui-focusVisible': { outline: `2px solid ${t.focus}`, outlineOffset: -2 },
         }}
       >

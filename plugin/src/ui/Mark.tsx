@@ -14,12 +14,38 @@ import { Tone } from '../model/tone';
 import { STATE, stateText } from './tokens';
 import { useTokens } from './useTokens';
 
-export function GalleriaMark({ size = 22, tone, stroke = '#A3ADC9' }: { size?: number; tone?: Tone; stroke?: string }) {
+export function GalleriaMark({
+  size = 22,
+  tone,
+  stroke = '#A3ADC9',
+}: {
+  size?: number;
+  tone?: Tone;
+  stroke?: string;
+}) {
   const dot = tone ? STATE[tone] : stroke;
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flex: 'none' }}>
-      <path d="M7 20.5V9a5 5 0 0 1 10 0v11.5" fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" />
-      <path d="M2 20.5v-6a2.6 2.6 0 0 1 5-1M22 20.5v-6a2.6 2.6 0 0 0-5-1" fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" />
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      style={{ display: 'block', flex: 'none' }}
+    >
+      <path
+        d="M7 20.5V9a5 5 0 0 1 10 0v11.5"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M2 20.5v-6a2.6 2.6 0 0 1 5-1M22 20.5v-6a2.6 2.6 0 0 0-5-1"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
       <path d="M1.5 20.5h21" fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" />
       <circle cx="12" cy="14" r="2.1" fill={dot} />
     </svg>
@@ -32,7 +58,17 @@ const pulse = keyframes`
 `;
 
 /** A state as a shape in its colour (SVG, so it prints and scales). */
-export function Glyph({ tone, size = 10, title, color }: { tone: Tone; size?: number; title?: string; color?: string }) {
+export function Glyph({
+  tone,
+  size = 10,
+  title,
+  color,
+}: {
+  tone: Tone;
+  size?: number;
+  title?: string;
+  color?: string;
+}) {
   const c = color ?? STATE[tone];
   const s = size;
   const r = s / 2;
@@ -46,7 +82,12 @@ export function Glyph({ tone, size = 10, title, color }: { tone: Tone; size?: nu
       break;
     case 'err':
       shape = (
-        <path d={`M1.5 1.5 L${s - 1.5} ${s - 1.5} M${s - 1.5} 1.5 L1.5 ${s - 1.5}`} stroke={c} strokeWidth={Math.max(1.8, s / 5)} strokeLinecap="round" />
+        <path
+          d={`M1.5 1.5 L${s - 1.5} ${s - 1.5} M${s - 1.5} 1.5 L1.5 ${s - 1.5}`}
+          stroke={c}
+          strokeWidth={Math.max(1.8, s / 5)}
+          strokeLinecap="round"
+        />
       );
       break;
     case 'move':
@@ -84,16 +125,47 @@ export function Glyph({ tone, size = 10, title, color }: { tone: Tone; size?: nu
 }
 
 /** A glyph with its word, inline (tables, lists). */
-export function StateLabel({ tone, children, title, wrap }: { tone: Tone; children: React.ReactNode; title?: string; wrap?: boolean }) {
+export function StateLabel({
+  tone,
+  children,
+  title,
+  wrap,
+}: {
+  tone: Tone;
+  children: React.ReactNode;
+  title?: string;
+  wrap?: boolean;
+}) {
   const t = useTokens();
   // A state word stays on one line (tables); a sentence wraps, its glyph on the first line, so nothing is cut at 420 px.
   const sentence = wrap ?? !(typeof children === 'string' && children.length <= 40);
   return (
-    <Box component="span" title={title} sx={{ display: 'inline-flex', alignItems: sentence ? 'flex-start' : 'center', gap: 0.75, minWidth: 0, maxWidth: '100%' }}>
-      <Box component="span" sx={{ display: 'inline-flex', flex: 'none', mt: sentence ? '0.45em' : 0 }}>
+    <Box
+      component="span"
+      title={title}
+      sx={{
+        display: 'inline-flex',
+        alignItems: sentence ? 'flex-start' : 'center',
+        gap: 0.75,
+        minWidth: 0,
+        maxWidth: '100%',
+      }}
+    >
+      <Box
+        component="span"
+        sx={{ display: 'inline-flex', flex: 'none', mt: sentence ? '0.45em' : 0 }}
+      >
         <Glyph tone={tone} size={9} />
       </Box>
-      <Box component="span" sx={{ fontSize: t.type.body, ...(sentence ? { overflowWrap: 'anywhere' } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>
+      <Box
+        component="span"
+        sx={{
+          fontSize: t.type.body,
+          ...(sentence
+            ? { overflowWrap: 'anywhere' }
+            : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+        }}
+      >
         {children}
       </Box>
     </Box>
@@ -101,7 +173,15 @@ export function StateLabel({ tone, children, title, wrap }: { tone: Tone; childr
 }
 
 /** A state chip: glyph and word on a tinted ground (radius 2). */
-export function Chip({ tone, children, title }: { tone: Tone; children: React.ReactNode; title?: string }) {
+export function Chip({
+  tone,
+  children,
+  title,
+}: {
+  tone: Tone;
+  children: React.ReactNode;
+  title?: string;
+}) {
   const t = useTokens();
   return (
     <Box

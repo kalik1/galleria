@@ -42,19 +42,35 @@ export function useUpdates(installed: Installed[]): Updates {
   const [busy, setBusy] = React.useState(false);
   const fresh = React.useRef(false);
   const cluster = currentCluster();
-  const charts = React.useMemo(() => installed.filter(i => (i.engine === 'argo' || i.engine === 'helm') && i.chart?.repoURL && i.managedBy?.kind !== 'k4all'), [installed]);
-  const sig = [...new Set(charts.map(i => `${i.chart?.source ?? ''}|${chartKey(i.chart as any)}`))].sort().join('\n');
+  const charts = React.useMemo(
+    () =>
+      installed.filter(
+        i =>
+          (i.engine === 'argo' || i.engine === 'helm') &&
+          i.chart?.repoURL &&
+          i.managedBy?.kind !== 'k4all'
+      ),
+    [installed]
+  );
+  const sig = [...new Set(charts.map(i => `${i.chart?.source ?? ''}|${chartKey(i.chart as any)}`))]
+    .sort()
+    .join('\n');
   React.useEffect(() => {
     if (hub.status !== 'ready' || !sig) return;
     let alive = true;
     const again = fresh.current;
     fresh.current = false;
-    const refs = new Map(charts.map(i => [chartKey(i.chart as any), i.chart as NonNullable<Installed['chart']>]));
+    const refs = new Map(
+      charts.map(i => [chartKey(i.chart as any), i.chart as NonNullable<Installed['chart']>])
+    );
     setBusy(true);
     Promise.all(
       [...refs].map(([k, r]) =>
         chartVersions(r, again).then(
-          v => found.set(`${cluster}|${k}`, { versions: v.filter(x => !x.deprecated).map(x => x.version) }),
+          v =>
+            found.set(`${cluster}|${k}`, {
+              versions: v.filter(x => !x.deprecated).map(x => x.version),
+            }),
           e => found.set(`${cluster}|${k}`, { error: errorText(e) })
         )
       )
@@ -75,7 +91,10 @@ export function useUpdates(installed: Installed[]): Updates {
       if (i.engine === 'olm') {
         const sub = i.obj as Obj;
         const plan = pendingPlan(sub, plans.items);
-        const u = operatorUpdate(sub, packages.find(p => p.name === sub.spec?.name && p.catalog === sub.spec?.source));
+        const u = operatorUpdate(
+          sub,
+          packages.find(p => p.name === sub.spec?.name && p.catalog === sub.spec?.source)
+        );
         if (!sub.status?.installedCSV) return null;
         return u ? { version: u.version, jump: jumpOf(i.version, u.version), plan: !!plan } : null;
       }
@@ -83,9 +102,16 @@ export function useUpdates(installed: Installed[]): Updates {
       if (!f?.versions || !i.chart || isRange(i.chart.version)) return null;
       return updateFor(i.chart.version, f.versions);
     };
-    const list = installed.map(i => ({ i, u: of(i) })).filter((x): x is { i: Installed; u: Update } => !!x.u);
+    const list = installed
+      .map(i => ({ i, u: of(i) }))
+      .filter((x): x is { i: Installed; u: Update } => !!x.u);
     const rank = { patch: 0, minor: 1, major: 2 };
-    list.sort((a, b) => rank[a.u.jump] - rank[b.u.jump] || a.i.title.localeCompare(b.i.title) || compareVersions(a.u.version, b.u.version));
+    list.sort(
+      (a, b) =>
+        rank[a.u.jump] - rank[b.u.jump] ||
+        a.i.title.localeCompare(b.i.title) ||
+        compareVersions(a.u.version, b.u.version)
+    );
     return {
       of,
       list,
@@ -93,7 +119,9 @@ export function useUpdates(installed: Installed[]): Updates {
         const why = found.get(`${cluster}|${chartKey(i.chart as any)}`)?.error;
         return why ? [{ i, why }] : [];
       }),
-      unknown: installed.filter(i => i.engine === 'helm' && !i.chart?.repoURL && i.managedBy?.kind !== 'k4all'),
+      unknown: installed.filter(
+        i => i.engine === 'helm' && !i.chart?.repoURL && i.managedBy?.kind !== 'k4all'
+      ),
       loading: busy,
       again: () => {
         fresh.current = true;

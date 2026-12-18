@@ -20,7 +20,9 @@ const cache = new Map<string, { at: number; p: Promise<boolean> }>();
 const TTL = 5 * 60 * 1000;
 
 export function can(a: Attrs): Promise<boolean> {
-  const k = `${currentCluster()}|${a.verb}|${a.group}|${a.resource}|${a.subresource ?? ''}|${a.namespace ?? ''}|${a.name ?? ''}`;
+  const k = `${currentCluster()}|${a.verb}|${a.group}|${a.resource}|${a.subresource ?? ''}|${
+    a.namespace ?? ''
+  }|${a.name ?? ''}`;
   const hit = cache.get(k);
   if (hit && Date.now() - hit.at < TTL) return hit.p;
   const p = kpost('/apis/authorization.k8s.io/v1/selfsubjectaccessreviews', {
@@ -76,4 +78,3 @@ export const NOT_ALLOWED = 'Your role does not allow this';
 export function denied(ok: boolean, what?: string): string | null {
   return ok ? null : what ? `Your role does not allow ${what}` : NOT_ALLOWED;
 }
-

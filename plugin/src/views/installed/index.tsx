@@ -10,7 +10,18 @@ import { appHref, hrefFor, useNav, ViewProps } from '../../shell/nav';
 import { useSettings } from '../../shell/settings';
 import { AppIcon } from '../../ui/AppIcon';
 import { DataTable } from '../../ui/DataTable';
-import { Action, Band, Empty, IconAction, LinkAction, Notice, Page, Panel, RLink, When } from '../../ui/kit';
+import {
+  Action,
+  Band,
+  Empty,
+  IconAction,
+  LinkAction,
+  Notice,
+  Page,
+  Panel,
+  RLink,
+  When,
+} from '../../ui/kit';
 import { Glyph, StateLabel } from '../../ui/Mark';
 import { CardGrid, Ext, Loading, Pill } from '../../ui/parts';
 import { bandButton, focusRing } from '../../ui/tokens';
@@ -25,7 +36,11 @@ export default function InstalledView({ a, b, c }: ViewProps) {
     return (
       <Page>
         {inst.loaded ? (
-          <Empty icon="mdi:package-variant" title={`${c} is not installed`} action={<LinkAction to={hrefFor('installed')}>See what is installed</LinkAction>}>
+          <Empty
+            icon="mdi:package-variant"
+            title={`${c} is not installed`}
+            action={<LinkAction to={hrefFor('installed')}>See what is installed</LinkAction>}
+          >
             It was removed, or it is being created and will appear here in a moment.
           </Empty>
         ) : (
@@ -37,7 +52,15 @@ export default function InstalledView({ a, b, c }: ViewProps) {
   return <List items={inst.items} loaded={inst.loaded} errors={inst.errors} />;
 }
 
-function List({ items, loaded, errors }: { items: Installed[]; loaded: boolean; errors: string[] }) {
+function List({
+  items,
+  loaded,
+  errors,
+}: {
+  items: Installed[];
+  loaded: boolean;
+  errors: string[];
+}) {
   const t = useTokens();
   const nav = useNav();
   const [settings, update] = useSettings();
@@ -48,10 +71,22 @@ function List({ items, loaded, errors }: { items: Installed[]; loaded: boolean; 
   const onlyLook = nav.query.get('look') === '1';
   const k4all = nav.query.get('system') === '1';
   const system = items.filter(i => i.managedBy?.kind === 'k4all');
-  const mine = k4all ? items : items.filter(i => i.managedBy?.kind !== 'k4all');
-  const shown = mine.filter(i => (!engine || i.engine === engine) && (!ns || i.namespace === ns) && (!q || `${i.title} ${i.name} ${i.namespace} ${i.chart?.chart ?? ''}`.toLowerCase().includes(q)) && (!onlyLook || ['err', 'warn'].includes(i.state.tone)));
+  // What deploys a whole repository is shown on its own page, here only when it fails.
+  const mine = (k4all ? items : items.filter(i => i.managedBy?.kind !== 'k4all')).filter(
+    i => !i.root || i.state.tone === 'err'
+  );
+  const shown = mine.filter(
+    i =>
+      (!engine || i.engine === engine) &&
+      (!ns || i.namespace === ns) &&
+      (!q ||
+        `${i.title} ${i.name} ${i.namespace} ${i.chart?.chart ?? ''}`.toLowerCase().includes(q)) &&
+      (!onlyLook || ['err', 'warn'].includes(i.state.tone))
+  );
   const sum = summarize(mine);
-  const engines = (['argo', 'helm', 'olm', 'olmv1'] as Engine[]).filter(e => mine.some(i => i.engine === e));
+  const engines = (['argo', 'helm', 'olm', 'olmv1'] as Engine[]).filter(e =>
+    mine.some(i => i.engine === e)
+  );
   const open = (i: Installed) => nav.go('installed', i.engine, i.objNamespace || '-', i.name);
   if (!loaded && !items.length)
     return (
@@ -61,7 +96,10 @@ function List({ items, loaded, errors }: { items: Installed[]; loaded: boolean; 
     );
   return (
     <Page>
-      <Band label="Installed applications" sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+      <Band
+        label="Installed applications"
+        sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}
+      >
         <Glyph tone={sum.tone} size={18} />
         <Box sx={{ flex: '1 1 260px' }}>
           <Box component="h1" sx={{ m: 0, fontSize: t.type.verdict, fontWeight: 600 }}>
@@ -101,14 +139,32 @@ function List({ items, loaded, errors }: { items: Installed[]; loaded: boolean; 
             aria-label="Find an application"
             placeholder="Find"
             defaultValue={nav.query.get('q') ?? ''}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => nav.ask({ q: e.target.value || undefined })}
-            sx={{ height: 32, px: 1.25, width: 200, border: `1px solid ${t.rule}`, borderRadius: `${t.radius.panel}px`, background: t.surface, color: t.text, font: 'inherit', fontSize: '0.8125rem', ...focusRing(t) }}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              nav.ask({ q: e.target.value || undefined })
+            }
+            sx={{
+              height: 32,
+              px: 1.25,
+              width: 200,
+              border: `1px solid ${t.rule}`,
+              borderRadius: `${t.radius.panel}px`,
+              background: t.surface,
+              color: t.text,
+              font: 'inherit',
+              fontSize: '0.8125rem',
+              ...focusRing(t),
+            }}
           />
-          {engines.length > 1 && engines.map(e => (
-            <Pill key={e} on={engine === e} onClick={() => nav.ask({ engine: engine === e ? undefined : e })}>
-              {ENGINE_WORDS[e]}
-            </Pill>
-          ))}
+          {engines.length > 1 &&
+            engines.map(e => (
+              <Pill
+                key={e}
+                on={engine === e}
+                onClick={() => nav.ask({ engine: engine === e ? undefined : e })}
+              >
+                {ENGINE_WORDS[e]}
+              </Pill>
+            ))}
           <Pill on={onlyLook} onClick={() => nav.ask({ look: onlyLook ? undefined : '1' })}>
             Needs a look
           </Pill>
@@ -123,19 +179,42 @@ function List({ items, loaded, errors }: { items: Installed[]; loaded: boolean; 
             </Pill>
           )}
           <Box sx={{ flex: 1 }} />
-          <IconAction icon="mdi:view-grid-outline" label="Cards" onClick={() => update({ installedView: 'cards' })} color={settings.installedView === 'cards' ? t.accent : undefined} />
-          <IconAction icon="mdi:format-list-bulleted" label="Table" onClick={() => update({ installedView: 'table' })} color={settings.installedView === 'table' ? t.accent : undefined} />
+          <IconAction
+            icon="mdi:view-grid-outline"
+            label="Cards"
+            onClick={() => update({ installedView: 'cards' })}
+            color={settings.installedView === 'cards' ? t.accent : undefined}
+          />
+          <IconAction
+            icon="mdi:format-list-bulleted"
+            label="Table"
+            onClick={() => update({ installedView: 'table' })}
+            color={settings.installedView === 'table' ? t.accent : undefined}
+          />
         </Box>
       )}
       {!mine.length && !k4all ? (
         <Panel>
-          <Empty icon="mdi:storefront-outline" title="Nothing installed yet" action={<LinkAction variant="contained" to={hrefFor('store')}>Open the store</LinkAction>}>
-            What you install from the store, and what Argo CD, Helm or OLM already run here, appears on this page.
+          <Empty
+            icon="mdi:storefront-outline"
+            title="Nothing installed yet"
+            action={
+              <LinkAction variant="contained" to={hrefFor('store')}>
+                Open the store
+              </LinkAction>
+            }
+          >
+            What you install from the store, and what Argo CD, Helm or OLM already run here, appears
+            on this page.
           </Empty>
         </Panel>
       ) : !shown.length ? (
         <Panel>
-          <Empty icon="mdi:filter-outline" title="Nothing matches" action={<Action onClick={() => nav.go('installed')}>Show all</Action>} />
+          <Empty
+            icon="mdi:filter-outline"
+            title="Nothing matches"
+            action={<Action onClick={() => nav.go('installed')}>Show all</Action>}
+          />
         </Panel>
       ) : settings.installedView === 'cards' ? (
         <CardGrid min={310}>
@@ -162,12 +241,43 @@ function List({ items, loaded, errors }: { items: Installed[]; loaded: boolean; 
                 ),
                 sort: i => i.title,
               },
-              { id: 's', header: 'State', cell: i => <StateLabel tone={i.state.tone} title={i.state.reason}>{i.state.word}</StateLabel>, sort: i => ['err', 'warn', 'move', 'idle', 'ok'].indexOf(i.state.tone) },
-              { id: 'ns', header: 'Namespace', cell: i => i.namespace || '—', sort: i => i.namespace },
+              {
+                id: 's',
+                header: 'State',
+                cell: i => (
+                  <StateLabel tone={i.state.tone} title={i.state.reason}>
+                    {i.state.word}
+                  </StateLabel>
+                ),
+                sort: i => ['err', 'warn', 'move', 'idle', 'ok'].indexOf(i.state.tone),
+              },
+              {
+                id: 'ns',
+                header: 'Namespace',
+                cell: i => i.namespace || '—',
+                sort: i => i.namespace,
+              },
               { id: 'v', header: 'Version', cell: i => i.version || '—', sort: i => i.version },
-              { id: 'u', header: 'Update', cell: i => updates.of(i)?.version ?? '', sort: i => (updates.of(i) ? 0 : 1) },
-              { id: 'e', header: 'Kept by', cell: i => keptBy(i), sort: i => i.engine, minWidth: 800 },
-              { id: 'w', header: 'Changed', cell: i => <When at={i.updated} />, sort: i => Date.parse(i.updated ?? '') || 0, minWidth: 900 },
+              {
+                id: 'u',
+                header: 'Update',
+                cell: i => updates.of(i)?.version ?? '',
+                sort: i => (updates.of(i) ? 0 : 1),
+              },
+              {
+                id: 'e',
+                header: 'Kept by',
+                cell: i => keptBy(i),
+                sort: i => i.engine,
+                minWidth: 800,
+              },
+              {
+                id: 'w',
+                header: 'Changed',
+                cell: i => <When at={i.updated} />,
+                sort: i => Date.parse(i.updated ?? '') || 0,
+                minWidth: 900,
+              },
             ]}
           />
         </Panel>
@@ -185,17 +295,60 @@ export function keptBy(i: Installed): string {
 function AppCard({ i, u }: { i: Installed; u: Update | null }) {
   const t = useTokens();
   return (
-    <Box sx={{ position: 'relative', display: 'flex', gap: 1.5, p: 1.5, background: t.surface, border: `1px solid ${t.rule}`, borderRadius: `${t.radius.panel}px`, minWidth: 0, '&:hover': { borderColor: t.accent } }}>
-      <AppIcon src={i.icon} path={i.iconPath} name={i.title} size={46} kind={i.engine === 'olm' ? 'operator' : undefined} />
+    <Box
+      sx={{
+        position: 'relative',
+        display: 'flex',
+        gap: 1.5,
+        p: 1.5,
+        background: t.surface,
+        border: `1px solid ${t.rule}`,
+        borderRadius: `${t.radius.panel}px`,
+        minWidth: 0,
+        '&:hover': { borderColor: t.accent },
+      }}
+    >
+      <AppIcon
+        src={i.icon}
+        path={i.iconPath}
+        name={i.title}
+        size={46}
+        kind={i.engine === 'olm' ? 'operator' : undefined}
+      />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Box
           component={RouterLink}
           to={appHref(i.engine, i.objNamespace, i.name)}
-          sx={{ color: t.text, textDecoration: 'none', fontWeight: 600, fontSize: '0.9375rem', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: `${t.radius.panel}px` }, '&:focus-visible::after': { outline: `2px solid ${t.focus}`, outlineOffset: 2 }, '&:focus-visible': { outline: 'none' } }}
+          sx={{
+            color: t.text,
+            textDecoration: 'none',
+            fontWeight: 600,
+            fontSize: '0.9375rem',
+            display: 'block',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            '&::after': {
+              content: '""',
+              position: 'absolute',
+              inset: 0,
+              borderRadius: `${t.radius.panel}px`,
+            },
+            '&:focus-visible::after': { outline: `2px solid ${t.focus}`, outlineOffset: 2 },
+            '&:focus-visible': { outline: 'none' },
+          }}
         >
           {i.title}
         </Box>
-        <Box sx={{ fontSize: t.type.small, color: t.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <Box
+          sx={{
+            fontSize: t.type.small,
+            color: t.muted,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {[i.version, i.namespace && `in ${i.namespace}`].filter(Boolean).join(' ')}, {keptBy(i)}
         </Box>
         <Box sx={{ mt: 0.75 }}>
@@ -203,12 +356,32 @@ function AppCard({ i, u }: { i: Installed; u: Update | null }) {
             {i.state.word}
           </StateLabel>
         </Box>
-        <Box sx={{ position: 'relative', display: 'flex', gap: 1.5, fontSize: t.type.small, mt: 0.5, minHeight: 20, width: 'fit-content' }}>
+        <Box
+          sx={{
+            position: 'relative',
+            display: 'flex',
+            gap: 1.5,
+            fontSize: t.type.small,
+            mt: 0.5,
+            minHeight: 20,
+            width: 'fit-content',
+          }}
+        >
           {i.urls[0] && <Ext href={i.urls[0]}>Open it</Ext>}
-          {u && <RLink to={appHref(i.engine, i.objNamespace, i.name, i.engine === 'olm' ? 'updates' : 'settings')}>Update to {u.version}</RLink>}
+          {u && (
+            <RLink
+              to={appHref(
+                i.engine,
+                i.objNamespace,
+                i.name,
+                i.engine === 'olm' ? 'updates' : 'settings'
+              )}
+            >
+              Update to {u.version}
+            </RLink>
+          )}
         </Box>
       </Box>
     </Box>
   );
 }
-

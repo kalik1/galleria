@@ -5,7 +5,7 @@
 
 import React from 'react';
 import type { GitTarget } from '../model/git';
-import { ingressUrls, Installed,installedApps } from '../model/installed';
+import { ingressUrls, Installed, installedApps } from '../model/installed';
 import { G, Obj } from '../model/types';
 import { useSettings } from '../shell/settings';
 import { AhSource, PUBLIC_URL } from './artifacthub';
@@ -19,6 +19,7 @@ export interface ArgoEnv {
   served: boolean | null;
   namespace: string;
   version?: string;
+  /** False only once its controller was looked for and is not ready. */
   running: boolean;
   /** Its own web page, when it has one. */
   url?: string;
@@ -31,7 +32,8 @@ export interface K4allEnv {
 }
 
 /** k4all answers "forbidden" to who may not see it, which still says it is there. */
-const there = (status: number) => (status === 200 || status === 403 ? true : status === 404 ? false : null);
+const there = (status: number) =>
+  status === 200 || status === 403 ? true : status === 404 ? false : null;
 
 export function useArgo(): ArgoEnv {
   const served = useApiGroupServed(G.argo);
@@ -41,13 +43,28 @@ export function useArgo(): ArgoEnv {
   const [settings] = useSettings();
   const chosen = settings.argoNamespaces[currentCluster()];
   return React.useMemo(() => {
-    const isCtl = (o: Obj) => o.metadata.labels?.['app.kubernetes.io/component'] === 'application-controller' || /argocd-application-controller$/.test(o.metadata.name);
-    const ctl = [...sets.items, ...deps.items].find(o => isCtl(o) && (!chosen || o.metadata.namespace === chosen));
+    const isCtl = (o: Obj) =>
+      o.metadata.labels?.['app.kubernetes.io/component'] === 'application-controller' ||
+      /argocd-application-controller$/.test(o.metadata.name);
+    const ctl = [...sets.items, ...deps.items].find(
+      o => isCtl(o) && (!chosen || o.metadata.namespace === chosen)
+    );
     const ns = chosen || ctl?.metadata.namespace || 'argocd';
     const image: string = ctl?.spec?.template?.spec?.containers?.[0]?.image ?? '';
-    const ing = ings.items.filter(i => i.metadata.namespace === ns && /server/.test(JSON.stringify(i.spec?.rules ?? '')) && /argocd/.test(i.metadata.name));
-    return { served, namespace: ns, version: /:(v?[\d.]+)/.exec(image)?.[1], running: !!ctl && (ctl.status?.readyReplicas ?? 0) > 0, url: ingressUrls(ing)[0] };
-  }, [served, sets.items, deps.items, ings.items, chosen]);
+    const ing = ings.items.filter(
+      i =>
+        i.metadata.namespace === ns &&
+        /server/.test(JSON.stringify(i.spec?.rules ?? '')) &&
+        /argocd/.test(i.metadata.name)
+    );
+    return {
+      served,
+      namespace: ns,
+      version: /:(v?[\d.]+)/.exec(image)?.[1],
+      running: !(sets.loaded && deps.loaded) || (!!ctl && (ctl.status?.readyReplicas ?? 0) > 0),
+      url: ingressUrls(ing)[0],
+    };
+  }, [served, sets.items, deps.items, sets.loaded, deps.loaded, ings.items, chosen]);
 }
 
 export const useOlm = () => useApiGroupServed(G.olm);
@@ -59,7 +76,10 @@ export function useK4all(): K4allEnv {
   const on = useApiGroupServed(G.k4all, there) === true;
   const cfg = useFeed('k4allConfig', !on);
   const i = cfg.items[0]?.status?.ingress;
-  return React.useMemo(() => ({ on, domain: i?.domain || undefined, className: i?.className || undefined }), [on, i?.domain, i?.className]);
+  return React.useMemo(
+    () => ({ on, domain: i?.domain || undefined, className: i?.className || undefined }),
+    [on, i?.domain, i?.className]
+  );
 }
 
 /** Artifact Hub, as the cluster's sources say: the public one without any, none when it was removed or turned off. */
@@ -105,8 +125,24 @@ export function useInstalled(): { items: Installed[]; loaded: boolean; errors: s
         ingresses: ingresses.items,
         k4allManifests: manifests.items,
       }),
-    [applications.items, releases.items, subscriptions.items, csvs.items, installPlans.items, extensions.items, deployments.items, statefulSets.items, daemonSets.items, ingresses.items, manifests.items]
+    [
+      applications.items,
+      releases.items,
+      subscriptions.items,
+      csvs.items,
+      installPlans.items,
+      extensions.items,
+      deployments.items,
+      statefulSets.items,
+      daemonSets.items,
+      ingresses.items,
+      manifests.items,
+    ]
   );
   const main = [applications, releases, subscriptions, extensions];
-  return { items, loaded: main.every(f => f.loaded), errors: main.filter(f => f.error && !f.absent).map(f => f.error as string) };
+  return {
+    items,
+    loaded: main.every(f => f.loaded),
+    errors: main.filter(f => f.error && !f.absent).map(f => f.error as string),
+  };
 }

@@ -9,7 +9,14 @@ import { ChartRef, compareVersions, normalRepo } from '../model/chartRef';
 import { OperatorPackage, packageIconPath, packageOf } from '../model/olm';
 import { fromArtifactHub, fromHubEntry, fromOperator, StoreItem, titleOf } from '../model/packages';
 import { Obj } from '../model/types';
-import { AhPackageDetails, AhSource, getPackage, logoUrl, packagePage, searchPackages } from './artifacthub';
+import {
+  AhPackageDetails,
+  AhSource,
+  getPackage,
+  logoUrl,
+  packagePage,
+  searchPackages,
+} from './artifacthub';
 import { useArtifactHub } from './env';
 import { useAsk, useFeed } from './feeds';
 import { ChartDetails, chartVersions, hubEntries, inspectChart, useHub } from './hub';
@@ -57,7 +64,13 @@ function ofArtifactHub(src: AhSource, d: AhPackageDetails): Package {
   return {
     item,
     versions: (d.available_versions ?? [])
-      .map(v => ({ version: v.version, appVersion: v.app_version, at: v.ts ? v.ts * 1000 : undefined, prerelease: v.prerelease, security: v.contains_security_updates }))
+      .map(v => ({
+        version: v.version,
+        appVersion: v.app_version,
+        at: v.ts ? v.ts * 1000 : undefined,
+        prerelease: v.prerelease,
+        security: v.contains_security_updates,
+      }))
       .sort((a, b) => compareVersions(b.version, a.version)),
     readme: d.readme,
     home: d.home_url,
@@ -68,12 +81,40 @@ function ofArtifactHub(src: AhSource, d: AhPackageDetails): Package {
     keywords: d.keywords ?? [],
     kubeVersion: d.data?.kubeVersion,
     dependencies: d.data?.dependencies ?? [],
-    ah: { src, details: d, page: packagePage(src, d.repository.kind === 0 ? 'helm' : 'olm', d.repository.name, d.normalized_name) },
+    ah: {
+      src,
+      details: d,
+      page: packagePage(
+        src,
+        d.repository.kind === 0 ? 'helm' : 'olm',
+        d.repository.name,
+        d.normalized_name
+      ),
+    },
   };
 }
 
-function ofChart(ref: ChartRef, c: ChartDetails, versions: PackageVersion[], title: string, source?: string): Package {
-  const base = fromHubEntry({ source: source ?? '', repoURL: ref.repoURL, name: c.name, version: c.version, appVersion: c.appVersion, description: c.description, icon: c.icon, keywords: c.keywords, deprecated: c.deprecated }, title);
+function ofChart(
+  ref: ChartRef,
+  c: ChartDetails,
+  versions: PackageVersion[],
+  title: string,
+  source?: string
+): Package {
+  const base = fromHubEntry(
+    {
+      source: source ?? '',
+      repoURL: ref.repoURL,
+      name: c.name,
+      version: c.version,
+      appVersion: c.appVersion,
+      description: c.description,
+      icon: c.icon,
+      keywords: c.keywords,
+      deprecated: c.deprecated,
+    },
+    title
+  );
   return {
     item: { ...base, title: c.annotations?.['artifacthub.io/displayName'] ?? base.title },
     versions,
@@ -103,36 +144,70 @@ export function usePackage(route: Route3, version?: string): PackageState {
   const sources = useFeed('sources', kind !== 'chart');
   const isAh = kind === 'helm' || kind === 'olm';
   const isRef = kind === 'ref';
-  const ready = isAh ? ah !== undefined : kind === 'chart' ? hub.status !== 'asking' && sources.loaded : isRef ? hub.status !== 'asking' : false;
-  const a = useAsk(ready ? `package ${route.join('/')}@${version ?? ''}${ah?.url ?? ''}` : null, async (): Promise<Package> => {
-    if (isAh) {
-      if (!ah) throw new Error('Artifact Hub is not among the sources of this cluster.');
-      if (ah.name) return ofArtifactHub(ah, await getPackage(ah, kind as 'helm' | 'olm', x, y, version));
-      // Without the hub only the search can be read: its entry says enough to install the newest version.
-      const { packages } = await searchPackages(ah, { kinds: [kind === 'helm' ? 0 : 3], text: y, repo: x, limit: 20 });
-      const found = packages.find(p => p.normalized_name === y || p.name === y);
-      if (!found) throw new Error(`Artifact Hub does not know ${y} of ${x}.`);
-      return { ...ofArtifactHub(ah, { ...found, available_versions: [{ version: found.version, app_version: found.app_version, ts: found.ts }] } as AhPackageDetails), limited: true };
+  const ready = isAh
+    ? ah !== undefined
+    : kind === 'chart'
+    ? hub.status !== 'asking' && sources.loaded
+    : isRef
+    ? hub.status !== 'asking'
+    : false;
+  const a = useAsk(
+    ready ? `package ${route.join('/')}@${version ?? ''}${ah?.url ?? ''}` : null,
+    async (): Promise<Package> => {
+      if (isAh) {
+        if (!ah) throw new Error('Artifact Hub is not among the sources of this cluster.');
+        if (ah.name)
+          return ofArtifactHub(ah, await getPackage(ah, kind as 'helm' | 'olm', x, y, version));
+        // Without the hub only the search can be read: its entry says enough to install the newest version.
+        const { packages } = await searchPackages(ah, {
+          kinds: [kind === 'helm' ? 0 : 3],
+          text: y,
+          repo: x,
+          limit: 20,
+        });
+        const found = packages.find(p => p.normalized_name === y || p.name === y);
+        if (!found) throw new Error(`Artifact Hub does not know ${y} of ${x}.`);
+        return {
+          ...ofArtifactHub(ah, {
+            ...found,
+            available_versions: [
+              { version: found.version, app_version: found.app_version, ts: found.ts },
+            ],
+          } as AhPackageDetails),
+          limited: true,
+        };
+      }
+      if (hub.status !== 'ready')
+        throw new Error(
+          'Charts outside Artifact Hub are read by galleria-hub, which is not running in this cluster. Install it from Setup.'
+        );
+      const src = sources.items.find(s => s.metadata.name === x);
+      let ref: ChartRef;
+      if (kind === 'chart') {
+        if (!src) throw new Error(`There is no source named ${x}.`);
+        ref = { source: x, repoURL: normalRepo(src.spec.url, y), chart: y, version };
+        // An OCI source may list charts by longer paths: the entry knows the exact repository.
+        const e = (await hubEntries().catch(() => null))?.entries.find(
+          z => z.source === x && z.name === y
+        );
+        if (e) ref.repoURL = normalRepo(e.repoURL, y);
+      } else ref = { repoURL: y, chart: x, version };
+      const [vs, c] = await Promise.all([chartVersions(ref), inspectChart(ref)]);
+      return ofChart(
+        ref,
+        c,
+        vs.map(v => ({
+          version: v.version,
+          appVersion: v.appVersion,
+          at: v.created ? Date.parse(v.created) || undefined : undefined,
+          deprecated: v.deprecated,
+          prerelease: /-/.test(v.version),
+        })),
+        src?.spec?.displayName || x,
+        kind === 'chart' ? x : undefined
+      );
     }
-    if (hub.status !== 'ready') throw new Error('Charts outside Artifact Hub are read by galleria-hub, which is not running in this cluster. Install it from Setup.');
-    const src = sources.items.find(s => s.metadata.name === x);
-    let ref: ChartRef;
-    if (kind === 'chart') {
-      if (!src) throw new Error(`There is no source named ${x}.`);
-      ref = { source: x, repoURL: normalRepo(src.spec.url, y), chart: y, version };
-      // An OCI source may list charts by longer paths: the entry knows the exact repository.
-      const e = (await hubEntries().catch(() => null))?.entries.find(z => z.source === x && z.name === y);
-      if (e) ref.repoURL = normalRepo(e.repoURL, y);
-    } else ref = { repoURL: y, chart: x, version };
-    const [vs, c] = await Promise.all([chartVersions(ref), inspectChart(ref)]);
-    return ofChart(
-      ref,
-      c,
-      vs.map(v => ({ version: v.version, appVersion: v.appVersion, at: v.created ? Date.parse(v.created) || undefined : undefined, deprecated: v.deprecated, prerelease: /-/.test(v.version) })),
-      src?.spec?.displayName || x,
-      kind === 'chart' ? x : undefined
-    );
-  });
+  );
   const op = React.useMemo<Package | null>(() => {
     if (kind !== 'operator') return null;
     const pm = pms.items.find((p: Obj) => p.metadata.name === y && p.status?.catalogSource === x);
@@ -140,7 +215,8 @@ export function usePackage(route: Route3, version?: string): PackageState {
     const o = packageOf(pm);
     const ch = o.channels.find(c => c.name === o.defaultChannel);
     const seen = new Map<string, PackageVersion>();
-    for (const c of o.channels) for (const e of c.entries) seen.set(e.version, { version: e.version });
+    for (const c of o.channels)
+      for (const e of c.entries) seen.set(e.version, { version: e.version });
     return {
       item: fromOperator(o, packageIconPath(o)),
       versions: [...seen.values()].sort((m, n) => compareVersions(n.version, m.version)),
@@ -156,18 +232,39 @@ export function usePackage(route: Route3, version?: string): PackageState {
     };
   }, [kind, x, y, pms.items]);
   if (kind === 'operator')
-    return { data: op, loading: !pms.loaded, error: pms.loaded && !op ? pms.error ?? (pms.absent ? 'OLM is not in this cluster.' : `${y} is not in the catalog ${x}.`) : null, again: () => undefined };
+    return {
+      data: op,
+      loading: !pms.loaded,
+      error:
+        pms.loaded && !op
+          ? pms.error ??
+            (pms.absent ? 'OLM is not in this cluster.' : `${y} is not in the catalog ${x}.`)
+          : null,
+      again: () => undefined,
+    };
   return { data: a.data, error: a.error, loading: a.loading || !ready, again: a.again };
 }
 
 /** A chart's default values and schema: from Artifact Hub, or from the chart itself through the hub. */
-export function useDefaults(p: Package | null, version: string): { data: { values: string; schema: any } | null; error: string | null; loading: boolean; again: () => void } {
+export function useDefaults(
+  p: Package | null,
+  version: string
+): {
+  data: { values: string; schema: any } | null;
+  error: string | null;
+  loading: boolean;
+  again: () => void;
+} {
   const hub = useHub();
   const ref = p?.item.chart;
-  const key = ref && hub.status !== 'asking' ? `defaults ${ref.source ?? ''} ${ref.repoURL} ${ref.chart}@${version}` : null;
+  const key =
+    ref && hub.status !== 'asking'
+      ? `defaults ${ref.source ?? ''} ${ref.repoURL} ${ref.chart}@${version}`
+      : null;
   return useAsk(key, async () => {
     const r = { ...(ref as ChartRef), version };
-    if (hub.status !== 'ready') throw new Error("Galleria's hub reads the chart's values, and it is not running.");
+    if (hub.status !== 'ready')
+      throw new Error("Galleria's hub reads the chart's values, and it is not running.");
     const c = p?.chart?.version === version ? p.chart : await inspectChart(r);
     let schema = null;
     try {

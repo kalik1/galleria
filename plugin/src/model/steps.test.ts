@@ -26,7 +26,9 @@ describe('runSteps', () => {
 
   it('stops at the first refused step and says what was applied', async () => {
     const w = writer(new Set(['create']));
-    const e = await runSteps(['secret', 'unset', 'create', 'after'], new Map(), w.write).catch(x => x);
+    const e = await runSteps(['secret', 'unset', 'create', 'after'], new Map(), w.write).catch(
+      x => x
+    );
     expect(e).toBeInstanceOf(StepsRefused);
     expect(w.sent).toEqual(['secret', 'unset', 'create']);
     expect(e.index).toBe(2);
@@ -36,14 +38,24 @@ describe('runSteps', () => {
 
   it('a retry sends only the steps not applied', async () => {
     const w = writer(new Set());
-    await runSteps(['secret', 'unset', 'create'], new Map([[0, 'secret:ok'], [1, 'unset:ok']]), w.write);
+    await runSteps(
+      ['secret', 'unset', 'create'],
+      new Map([
+        [0, 'secret:ok'],
+        [1, 'unset:ok'],
+      ]),
+      w.write
+    );
     expect(w.sent).toEqual(['create']);
   });
 
   it('a step with an undo is undone when a later one is refused, from its answer, and no longer counts as applied', async () => {
     const w = writer(new Set(['create']));
-    const undoOf = (i: number, answer: string | undefined) => (i === 1 ? { step: `undo(${answer})`, words: 'put default: true back on minio-local' } : null);
-    const e = await runSteps(['secret', 'unset', 'create'], new Map(), w.write, undoOf).catch(x => x);
+    const undoOf = (i: number, answer: string | undefined) =>
+      i === 1 ? { step: `undo(${answer})`, words: 'put default: true back on minio-local' } : null;
+    const e = await runSteps(['secret', 'unset', 'create'], new Map(), w.write, undoOf).catch(
+      x => x
+    );
     expect(w.sent).toEqual(['secret', 'unset', 'create', 'undo(unset:ok)']);
     expect(e.applied).toEqual([0]);
     expect(e.undone).toEqual([{ index: 1, words: 'put default: true back on minio-local' }]);
@@ -51,7 +63,12 @@ describe('runSteps', () => {
 
   it('a refused undo is said, and its step stays applied', async () => {
     const w = writer(new Set(['create', 'undo(unset:ok)']));
-    const e = await runSteps(['unset', 'create'].map(x => x), new Map(), w.write, i => (i === 0 ? { step: 'undo(unset:ok)', words: 'put default: true back on a' } : null)).catch(x => x);
+    const e = await runSteps(
+      ['unset', 'create'].map(x => x),
+      new Map(),
+      w.write,
+      i => (i === 0 ? { step: 'undo(unset:ok)', words: 'put default: true back on a' } : null)
+    ).catch(x => x);
     expect(e.applied).toEqual([0]);
     expect(e.undone[0].error.message).toContain('refused');
   });

@@ -34,14 +34,30 @@ function useSeen(ref: React.RefObject<HTMLElement>): boolean {
       setSeen(true);
       return;
     }
-    const o = new IntersectionObserver(e => e.some(x => x.isIntersecting) && setSeen(true), { rootMargin: '200px' });
+    const o = new IntersectionObserver(e => e.some(x => x.isIntersecting) && setSeen(true), {
+      rootMargin: '200px',
+    });
     o.observe(el);
     return () => o.disconnect();
   }, [ref, seen]);
   return seen;
 }
 
-export function AppIcon({ src, path, name, size = 44, kind, onBand }: { src?: string; path?: string; name: string; size?: number; kind?: 'operator'; onBand?: boolean }) {
+export function AppIcon({
+  src,
+  path,
+  name,
+  size = 44,
+  kind,
+  onBand,
+}: {
+  src?: string;
+  path?: string;
+  name: string;
+  size?: number;
+  kind?: 'operator';
+  onBand?: boolean;
+}) {
   const t = useTokens();
   const ref = React.useRef<HTMLDivElement>(null);
   const seen = useSeen(ref);
@@ -85,7 +101,14 @@ export function AppIcon({ src, path, name, size = 44, kind, onBand }: { src?: st
       }}
     >
       {url && !broken ? (
-        <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} style={{ width: size * 0.62, height: size * 0.62, objectFit: 'contain' }} />
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(true)}
+          style={{ width: size * 0.62, height: size * 0.62, objectFit: 'contain' }}
+        />
       ) : kind === 'operator' ? (
         <Icon icon="mdi:cog-outline" width={size * 0.5} />
       ) : (
