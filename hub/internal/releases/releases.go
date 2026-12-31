@@ -530,8 +530,10 @@ func (g *guard) recorded(manifests ...string) error {
 	return g.verdict()
 }
 
-// Run looks at what a chart is about to write. It is Helm's hook between the
-// rendering and the first write of an object, and changes nothing.
+// Run looks at what a chart is about to write. It is Helm's hook after the
+// rendering, before a template's object is written, and changes nothing.
+// Only what is in crds/ is there already by then: Helm makes those it does
+// not find, and never writes over one.
 func (g *guard) Run(rendered *bytes.Buffer) (*bytes.Buffer, error) {
 	list, err := g.cfg.KubeClient.Build(bytes.NewReader(rendered.Bytes()), false)
 	if err != nil {
