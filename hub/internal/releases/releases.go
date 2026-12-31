@@ -4,9 +4,12 @@
 package releases
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +18,9 @@ import (
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/kube"
 	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/releaseutil"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -341,7 +346,7 @@ func (c Change) mark(ch *chart.Chart) {
 }
 
 // Install installs a chart. It does not wait for the pods: the store
-// follows them.
+// follows them. Objects something else manages are not taken over.
 func (e *Engine) Install(ctx context.Context, u user.Info, ch *chart.Chart, c Change) (*Detail, error) {
 	cfg, err := e.action(u, c.Namespace)
 	if err != nil {
@@ -357,8 +362,14 @@ func (e *Engine) Install(ctx context.Context, u user.Info, ch *chart.Chart, c Ch
 	if err := runnable(ch); err != nil {
 		return nil, err
 	}
+	// A name used before, its record forgotten: Helm would take the objects back.
+	g := newGuard(cfg, c.Namespace, c.Name, installed)
+	in.PostRenderer = g
 	c.mark(ch)
 	r, err := in.RunWithContext(ctx, ch, c.Values)
+	if g.refused != nil {
+		return nil, g.refused
+	}
 	if err != nil {
 		return nil, asStatus(err, c.Name)
 	}
@@ -380,8 +391,21 @@ func (e *Engine) Upgrade(ctx context.Context, u user.Info, ch *chart.Chart, c Ch
 	if err := runnable(ch); err != nil {
 		return nil, err
 	}
+	now, err := current(cfg, c.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := newGuard(cfg, c.Namespace, c.Name, upgraded).recorded(now...); err != nil {
+		return nil, err
+	}
+	// What the new chart adds may be somebody's too.
+	g := newGuard(cfg, c.Namespace, c.Name, upgraded)
+	up.PostRenderer = g
 	c.mark(ch)
 	r, err := up.RunWithContext(ctx, c.Name, ch, c.Values)
+	if g.refused != nil {
+		return nil, g.refused
+	}
 	if err != nil {
 		return nil, asStatus(err, c.Name)
 	}
@@ -410,13 +434,31 @@ func (e *Engine) Rollback(u user.Info, namespace, name string, revision int) err
 	if err != nil {
 		return err
 	}
+	now, err := current(cfg, name)
+	if err != nil {
+		return err
+	}
+	to, err := cfg.Releases.Get(name, revision)
+	if err != nil {
+		return asStatus(err, name)
+	}
+	if err := newGuard(cfg, namespace, name, rolledBack).recorded(now...); err != nil {
+		return err
+	}
+	// What only the older revision has may be somebody's by now.
+	g := newGuard(cfg, namespace, name, rolledBack)
+	g.adds = true
+	if err := g.recorded(to.Manifest); err != nil {
+		return err
+	}
 	rb := action.NewRollback(cfg)
 	rb.Version, rb.MaxHistory, rb.Timeout = revision, 10, 50*time.Second
 	return asStatus(rb.Run(name), name)
 }
 
 // Uninstall removes a release and what it made. keepResources forgets the
-// record only, for a release that Argo CD took over.
+// record only, for a release that Argo CD took over; without it, a release
+// whose objects something else manages is refused.
 func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bool) (string, error) {
 	cfg, err := e.action(u, namespace)
 	if err != nil {
@@ -434,6 +476,13 @@ func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bo
 		}
 		return fmt.Sprintf("forgot %d revisions; every resource stays", len(rs)), nil
 	}
+	now, err := current(cfg, name)
+	if err != nil {
+		return "", err
+	}
+	if err := newGuard(cfg, namespace, name, uninstalled).recorded(now...); err != nil {
+		return "", err
+	}
 	un := action.NewUninstall(cfg)
 	un.Timeout = 50 * time.Second
 	res, err := un.Run(name)
@@ -441,6 +490,207 @@ func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bo
 		return "", asStatus(err, name)
 	}
 	return res.Info, nil
+}
+
+// guard stops a change of a release whose objects something else manages by
+// now. Helm deletes and overwrites by name what the manifests of a release
+// list: a record left from before Argo CD, or another release, took over
+// would take the running application with it. One such object is enough, and
+// so is one that cannot be read: only an object that is not there is free.
+type guard struct {
+	cfg             *action.Configuration
+	namespace, name string
+	// verb says what was not done.
+	verb string
+	// adds: the objects are ones the release does not have yet, and its
+	// record is in order.
+	adds          bool
+	taken, owners map[string]bool
+	// refused is what Run answered: Helm wraps it in words of its own.
+	refused error
+}
+
+func newGuard(cfg *action.Configuration, namespace, name, verb string) *guard {
+	return &guard{cfg: cfg, namespace: namespace, name: name, verb: verb, taken: map[string]bool{}, owners: map[string]bool{}}
+}
+
+// recorded looks at what the release's own manifests list.
+func (g *guard) recorded(manifests ...string) error {
+	seen := map[string]bool{}
+	for _, m := range manifests {
+		if seen[m] {
+			continue
+		}
+		seen[m] = true
+		if g.verb == uninstalled {
+			var err error
+			if m, err = deletedOf(m); err != nil {
+				return fmt.Errorf("reading what %s installed: %w", g.name, err)
+			}
+		}
+		list, err := g.cfg.KubeClient.Build(strings.NewReader(m), false)
+		if err != nil {
+			return fmt.Errorf("reading what %s installed: %w", g.name, err)
+		}
+		if err := g.look(list); err != nil {
+			return err
+		}
+	}
+	return g.verdict()
+}
+
+// Run looks at what a chart is about to write. It is Helm's hook after the
+// rendering, before a template's object is written, and changes nothing.
+// Only what is in crds/ is there already by then: Helm makes those it does
+// not find, and never writes over one.
+func (g *guard) Run(rendered *bytes.Buffer) (*bytes.Buffer, error) {
+	list, err := g.cfg.KubeClient.Build(bytes.NewReader(rendered.Bytes()), false)
+	if err != nil {
+		// Helm builds the same text next, before it writes, and says what is wrong with it.
+		return rendered, nil
+	}
+	g.adds = true
+	if g.refused = g.look(list); g.refused == nil {
+		g.refused = g.verdict()
+	}
+	return rendered, g.refused
+}
+
+func (g *guard) look(list kube.ResourceList) error {
+	for _, i := range list {
+		if err := i.Get(); apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("reading %s, to see who manages it: %w", i.ObjectName(), err)
+		}
+		o, err := meta.Accessor(i.Object)
+		if err != nil {
+			return fmt.Errorf("reading %s, to see who manages it: %w", i.ObjectName(), err)
+		}
+		if by := ownerOf(o, g.namespace, g.name); by != "" {
+			g.owners[by], g.taken[i.ObjectName()] = true, true
+		}
+	}
+	return nil
+}
+
+func (g *guard) verdict() error {
+	if len(g.taken) == 0 {
+		return nil
+	}
+	const show = 5
+	what, more := sorted(g.taken), ""
+	if n := len(what) - show; n > 0 {
+		what, more = what[:show], fmt.Sprintf(" and %d more", n)
+	}
+	did, instead := "installed", "Remove the Helm release with its objects kept: only its record goes."
+	if g.adds {
+		did = "would write"
+		switch g.verb {
+		case installed:
+			instead = "Choose another name or namespace, or change it where it is managed."
+		case rolledBack:
+			instead = "The release itself is in order: go back to a revision without it."
+		default:
+			instead = "The release itself is in order: give the object another name in the chart's values, or leave it out."
+		}
+	}
+	// Not NewConflict: its words tell of an object that changed meanwhile.
+	return &apierrors.StatusError{ErrStatus: metav1.Status{
+		Status: metav1.StatusFailure, Code: http.StatusConflict, Reason: metav1.StatusReasonConflict,
+		Details: &metav1.StatusDetails{Group: Resource.Group, Kind: Resource.Resource, Name: g.name},
+		Message: fmt.Sprintf("Managed elsewhere: %s was not %s, because %s manages what it %s (%s%s). %s If nothing manages them any more, take the marks off them, such as the annotation %s: Galleria's README says how, under Limits.",
+			g.name, g.verb, strings.Join(sorted(g.owners), " and "), did, strings.Join(what, ", "), more, instead, argoTracking),
+	}}
+}
+
+// deletedOf is the part of a manifest an uninstall deletes: Helm leaves a
+// document with its policy "keep" where it is. It reads the document's own
+// annotations only: what a List holds is deleted, whatever its items say.
+func deletedOf(manifest string) (string, error) {
+	_, docs, err := releaseutil.SortManifests(releaseutil.SplitManifests(manifest), nil, releaseutil.UninstallOrder)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, d := range docs {
+		if d.Head.Metadata != nil && strings.ToLower(strings.TrimSpace(d.Head.Metadata.Annotations[kube.ResourcePolicyAnno])) == kube.KeepPolicy {
+			continue
+		}
+		b.WriteString("\n---\n" + d.Content)
+	}
+	return b.String(), nil
+}
+
+func sorted(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// current are the manifests a change of a release starts from: its last
+// revision and, when that one failed, the one deployed before it.
+func current(cfg *action.Configuration, name string) ([]string, error) {
+	last, err := cfg.Releases.Last(name)
+	if err != nil {
+		return nil, asStatus(err, name)
+	}
+	out := []string{last.Manifest}
+	switch dep, err := cfg.Releases.Deployed(name); {
+	case err == nil:
+		out = append(out, dep.Manifest)
+	case !errors.Is(err, driver.ErrReleaseNotFound) && !errors.Is(err, driver.ErrNoDeployedReleases):
+		return nil, asStatus(err, name)
+	}
+	return out, nil
+}
+
+// What was not done, in the words of a refusal.
+const (
+	installed   = "installed"
+	uninstalled = "uninstalled"
+	upgraded    = "changed"
+	rolledBack  = "rolled back"
+)
+
+const (
+	argoTracking  = "argocd.argoproj.io/tracking-id"
+	argoInstance  = "argocd.argoproj.io/instance"
+	helmRelease   = "meta.helm.sh/release-name"
+	helmNamespace = "meta.helm.sh/release-namespace"
+)
+
+// argoManagers are the names Argo CD's controller writes objects under
+// (managedFields): the one it applies with, and its program's, which older
+// versions left there.
+var argoManagers = []string{"argocd-controller", "argocd-application-controller"}
+
+// ownerOf names who manages a live object, when it is not the release. The
+// label app.kubernetes.io/instance, which Argo CD tracked by before 3.0,
+// proves nothing: charts set it to the release's name themselves. What such
+// an Argo CD wrote is known by the name it writes under.
+func ownerOf(o metav1.Object, namespace, name string) string {
+	a := o.GetAnnotations()
+	app, _, _ := strings.Cut(a[argoTracking], ":")
+	if app == "" {
+		app = o.GetLabels()[argoInstance]
+	}
+	if app != "" {
+		return "the Argo CD application " + app
+	}
+	if slices.ContainsFunc(o.GetManagedFields(), func(f metav1.ManagedFieldsEntry) bool { return slices.Contains(argoManagers, f.Manager) }) {
+		return "Argo CD"
+	}
+	if n, ns := a[helmRelease], a[helmNamespace]; n != "" && (n != name || (ns != "" && ns != namespace)) {
+		if ns == "" {
+			return "the Helm release " + n
+		}
+		return "the Helm release " + ns + "/" + n
+	}
+	return ""
 }
 
 func runnable(ch *chart.Chart) error {
