@@ -125,6 +125,25 @@ describe('goesWith', () => {
     expect(goesWith(file, compare(t, entriesOf(t, files), [], []), null, t, files)).toEqual([]);
   });
 
+  it('knows what another root of the same repository deploys', () => {
+    const at = 'clusters/home/infra/dns.yaml';
+    const dns = { ...live, metadata: { ...live.metadata, name: 'dns' } };
+    const all = [...files, { path: at, content: JSON.stringify(dns) }];
+    const source = { ...root.spec.source, path: 'clusters/home/infra', directory: undefined };
+    const infra = {
+      ...root,
+      metadata: { ...root.metadata, name: 'infra' },
+      spec: { ...root.spec, source, sources: undefined },
+    };
+    const says = (...apps: any[]) => goesWith(at, [], root, t, all, [root, ...apps]).join(' ');
+    expect(says(infra, dns)).toMatch(/deletes the application dns and everything.*not their data/);
+    const manual = { ...infra, spec: { ...infra.spec, syncPolicy: {} } };
+    expect(says(manual, dns)).toBe('');
+    const far = { ...infra, spec: { ...infra.spec, source: { ...source, targetRevision: 'v1' } } };
+    expect(says(far, dns)).toBe('');
+    expect(says(dns)).toBe('');
+  });
+
   it('knows the other files the cluster is made from', () => {
     expect(said(values, [live])).toBe(
       'shop reads its values from this file: without it Argo CD cannot deploy it.'

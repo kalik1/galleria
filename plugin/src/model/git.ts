@@ -1062,21 +1062,38 @@ export function goesWith(
   rows: Comparison[],
   root: Obj | null,
   t: GitTarget,
-  files: GitFile[]
+  files: GitFile[],
+  /** The applications of the cluster: a repository may hold more than its root reads. */
+  live: Obj[] = []
 ): string[] {
   const prunes = (o?: Obj | null) => !!o?.spec?.syncPolicy?.automated?.prune;
   const out: string[] = [];
   let data = false;
   const file = files.find(f => f.path === path);
   const objects = file ? objectsOf(file).objects : [];
-  const own = rows.filter(
-    r =>
-      r.entry?.file.path === path &&
-      (r.kind === 'application' || r.entry.objects.some(isSubscription))
-  );
+  const other =
+    root && readsFile(root, t, path, files) !== false
+      ? undefined
+      : live.find(a => prunes(a) && !followed(a, t) && readsFile(a, t, path, files));
+  const by = other ?? root;
+  const own: Pick<Comparison, 'kind' | 'name' | 'live'>[] = other
+    ? objects.filter(isApplication).map(o => ({
+        kind: 'application',
+        name: o.metadata.name,
+        live: live.find(
+          a =>
+            a.metadata.name === o.metadata.name &&
+            a.metadata.namespace === (o.metadata.namespace ?? other.metadata.namespace)
+        ),
+      }))
+    : rows.filter(
+        r =>
+          r.entry?.file.path === path &&
+          (r.kind === 'application' || r.entry.objects.some(isSubscription))
+      );
   for (const r of own) {
     if (!r.live) continue;
-    if (!prunes(root))
+    if (!prunes(by))
       out.push(`${r.name} stays in the cluster as it is: nothing here deletes it with its file.`);
     else if (r.kind === 'operator')
       out.push(
@@ -1092,16 +1109,17 @@ export function goesWith(
         `Argo CD forgets the application ${r.name} once the file is gone from the branch. Its objects keep running, and nothing manages them.`
       );
   }
+  let said = false;
   for (const r of rows) {
     if (r.entry?.valuesFile?.path === path)
       out.push(`${r.name} reads its values from this file: without it Argo CD cannot deploy it.`);
     if (r.live && path.startsWith(`${resourcesDir(t, r.name)}/`) && prunes(r.live)) {
-      data = true;
+      data = said = true;
       out.push(`${r.name} deploys this file: Argo CD deletes what it lists, with its data.`);
     }
   }
-  const read = root && prunes(root) ? readsFile(root, t, path, files) : false;
-  if (!own.length && (read === null || (read && objects.length))) {
+  const read = by && prunes(by) ? readsFile(by, t, path, files) : false;
+  if (!said && !own.length && (read === null || (read && objects.length))) {
     data = true;
     out.push(
       read
