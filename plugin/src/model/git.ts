@@ -652,6 +652,8 @@ export function entriesOf(t: GitTarget, files: GitFile[], root: Obj | null = nul
   const out: GitEntry[] = [];
   for (const f of files) {
     if ((base && !f.path.startsWith(`${base}/`)) || !/\.ya?ml$/.test(f.path)) continue;
+    // Argo CD leaves such a file out, wherever the words are.
+    if (f.content.includes('+argocd:skip-file-rendering')) continue;
     const at = f.path.lastIndexOf('/');
     const dir = at < 0 ? '' : f.path.slice(0, at);
     const file = f.path.slice(at + 1).replace(/\.ya?ml$/, '');
