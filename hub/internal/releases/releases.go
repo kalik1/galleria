@@ -484,7 +484,8 @@ func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bo
 	if err != nil {
 		return "", err
 	}
-	if err := newGuard(cfg, namespace, name, uninstalled).recorded(now...); err != nil {
+	g := newGuard(cfg, namespace, name, uninstalled)
+	if err := g.recorded(now...); err != nil {
 		return "", err
 	}
 	un := action.NewUninstall(cfg)
@@ -492,6 +493,10 @@ func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bo
 	res, err := un.Run(name)
 	if err != nil {
 		return "", asStatus(err, name)
+	}
+	if g.unseen {
+		klog.InfoS("Removed a release without knowing whether Argo CD deploys it: its user may not list Applications", "user", u.GetName(), "release", namespace+"/"+name)
+		return strings.TrimSpace(res.Info + "\n" + unseen), nil
 	}
 	return res.Info, nil
 }
@@ -512,6 +517,8 @@ type guard struct {
 	taken, owners map[string]bool
 	// free are the objects that carry no mark.
 	free kube.ResourceList
+	// unseen: Argo CD is here, and the user may not list its applications.
+	unseen bool
 	// refused is what Run answered: Helm wraps it in words of its own.
 	refused error
 }
@@ -585,6 +592,9 @@ func (g *guard) look(list kube.ResourceList) error {
 // thing is an object as an Application's status names it.
 type thing struct{ group, kind, namespace, name string }
 
+// unseen is said of a release that was removed on the marks alone.
+const unseen = "Argo CD is in this cluster and you may not list its applications: whether one of them deploys these objects was not checked."
+
 // here are the names an Application gives the cluster its Argo CD runs in.
 // Another address may be this cluster too: only the marks tell then.
 var here = []string{"", "in-cluster", "https://kubernetes.default.svc"}
@@ -592,7 +602,8 @@ var here = []string{"", "in-cluster", "https://kubernetes.default.svc"}
 // ask looks for the objects without a mark among what the Applications say
 // they deploy. An Argo CD that tracks by a label the chart sets itself finds
 // nothing to change, and leaves no mark. The user's own rights count: who may
-// not list Applications is not told of them, and the marks decide alone.
+// not list Applications is not told of them: the marks decide alone, and the
+// answer says so.
 func (g *guard) ask() error {
 	c, err := g.cfg.RESTClientGetter.ToRESTConfig()
 	if err != nil {
@@ -607,7 +618,17 @@ func (g *guard) ask() error {
 	deploys := map[thing]string{}
 	for next := ""; ; {
 		l, err := client.Resource(applications).List(ctx, metav1.ListOptions{Limit: 100, Continue: next})
-		if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if apierrors.IsForbidden(err) {
+			// Without the right the answer is the same where there is no Argo CD.
+			d, err := discovery.NewDiscoveryClientForConfig(c)
+			if err != nil {
+				return err
+			}
+			_, err = d.ServerResourcesForGroupVersion(applications.GroupVersion().String())
+			g.unseen = !apierrors.IsNotFound(err)
 			return nil
 		}
 		if err != nil {

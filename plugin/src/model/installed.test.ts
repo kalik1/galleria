@@ -1,5 +1,5 @@
 import type { Release } from '../api/hub';
-import { installedApps, isLeftover, World } from './installed';
+import { installedApps, isLeftover, mayMissArgo, World } from './installed';
 import { Obj } from './types';
 
 const release = (name: string, namespace: string) =>
@@ -116,6 +116,15 @@ describe('Helm releases Argo CD took over', () => {
         ['alone', undefined],
       ])
     );
+  });
+
+  it('is not sure of it for a user who does not see every application', () => {
+    const seen = { loaded: true, absent: false, forbidden: false };
+    expect(mayMissArgo(seen)).toBe(false);
+    expect(mayMissArgo({ ...seen, absent: true })).toBe(false);
+    expect(mayMissArgo({ ...seen, forbidden: true })).toBe(true);
+    expect(mayMissArgo({ ...seen, partial: true })).toBe(true);
+    expect(mayMissArgo({ ...seen, loaded: false })).toBe(true);
   });
 
   it('a release Helm still manages is not one of them', () => {

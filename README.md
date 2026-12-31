@@ -127,8 +127,10 @@ Controls a role does not allow are disabled with the reason.
   object one of them lists as deployed in this cluster is its own. That
   finds an Argo CD that tracks by the label `app.kubernetes.io/instance`,
   which charts set themselves and which therefore proves nothing. It works
-  for a user who may list Applications in all namespaces; for another, and
-  for an Argo CD in another cluster, only the marks count.
+  for a user who may list Applications in all namespaces. For another only
+  the marks count: Remove says so, and keeps the objects unless told
+  otherwise. Only the marks count too for an Argo CD in another cluster, and
+  for an Application that names this one by another name or address.
 
   These marks stay when an Application is deleted with its objects kept, or
   handed to Helm. When you are sure that no Argo CD manages the objects, from

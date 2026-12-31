@@ -106,6 +106,19 @@ export function takenOver(workloads: Obj[], by: Map<string, string> = new Map())
   return null;
 }
 
+/**
+ * Whether Argo CD may deploy a release without a sign of it here: it is in
+ * the cluster, and this user does not see all its applications.
+ */
+export const mayMissArgo = (applications: {
+  loaded: boolean;
+  absent: boolean;
+  forbidden: boolean;
+  partial?: boolean;
+}) =>
+  !applications.absent &&
+  (!applications.loaded || applications.forbidden || !!applications.partial);
+
 /** A Helm release of which only the record is left: Argo CD manages its objects. */
 export const isLeftover = (i: Installed) => i.engine === 'helm' && i.managedBy?.kind === 'argo';
 

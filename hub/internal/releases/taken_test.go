@@ -68,6 +68,8 @@ type cluster struct {
 	// apps are Argo CD's Applications, as JSON; asked, when they fail.
 	apps  string
 	asked int
+	// served: Argo CD's API is there, whoever may use it.
+	served bool
 	// forgotten leaves the objects and no record of the release.
 	forgotten bool
 	writes    []string
@@ -120,6 +122,8 @@ func (c *cluster) start(t *testing.T) *Engine {
 			_, _ = w.Write([]byte(`{"kind":"APIGroupList","apiVersion":"v1","groups":[]}`))
 		case p == "/api/v1":
 			_, _ = w.Write([]byte(`{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"secrets","namespaced":true,"kind":"Secret","verbs":["get","list","delete","update"]},{"name":"configmaps","namespaced":true,"kind":"ConfigMap","verbs":["get","list","create","delete","patch"]}]}`))
+		case p == "/apis/argoproj.io/v1alpha1" && c.served:
+			_, _ = w.Write([]byte(`{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"argoproj.io/v1alpha1","resources":[{"name":"applications","namespaced":true,"kind":"Application","verbs":["get","list"]}]}`))
 		case p == "/apis/argoproj.io/v1alpha1/applications" && c.asked != 0:
 			status(w, c.asked, map[int]string{http.StatusForbidden: "Forbidden"}[c.asked])
 		case p == "/apis/argoproj.io/v1alpha1/applications" && c.apps != "":
@@ -231,7 +235,9 @@ func TestAnApplicationThatLeavesNoMark(t *testing.T) {
 	for name, c := range map[string]struct {
 		apps    string
 		asked   int
+		served  bool
 		refused string
+		says    string
 	}{
 		"deploys one of them":        {apps: app(local, "ConfigMap", "shop"), refused: "the Argo CD application shop manages what it installed (configmaps/web)"},
 		"by the cluster's name":      {apps: app(`{"name":"in-cluster"}`, "ConfigMap", "shop"), refused: "the application itself lists them"},
@@ -240,15 +246,19 @@ func TestAnApplicationThatLeavesNoMark(t *testing.T) {
 		"in another cluster":         {apps: app(`{"server":"https://far.example"}`, "ConfigMap", "shop")},
 		"in another cluster by name": {apps: app(`{"name":"far"}`, "ConfigMap", "shop")},
 		"no Argo CD":                 {},
-		"not for this user":          {asked: http.StatusForbidden},
+		"not for this user":          {asked: http.StatusForbidden, served: true, says: "was not checked"},
+		"no Argo CD, and no right":   {asked: http.StatusForbidden},
 		"no answer":                  {asked: http.StatusInternalServerError, refused: "reading the Argo CD applications"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cl := &cluster{manifest: manifestOf, live: map[string]string{"web": charts, "db": charts}, apps: c.apps, asked: c.asked}
-			_, err := cl.start(t).Uninstall(alice, "shop", "shop", false)
+			cl := &cluster{manifest: manifestOf, live: map[string]string{"web": charts, "db": charts}, apps: c.apps, asked: c.asked, served: c.served}
+			said, err := cl.start(t).Uninstall(alice, "shop", "shop", false)
 			if c.refused == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
+				}
+				if c.says == "" && said != "" || !strings.Contains(said, c.says) {
+					t.Errorf("said %q, want %q", said, c.says)
 				}
 				return
 			}

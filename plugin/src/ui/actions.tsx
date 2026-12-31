@@ -27,7 +27,7 @@ import {
   restorable,
   valuesFile,
 } from '../model/git';
-import { Installed, isLeftover } from '../model/installed';
+import { Installed, isLeftover, mayMissArgo } from '../model/installed';
 import { pendingPlan } from '../model/olm';
 import { ANN, G, Obj } from '../model/types';
 import { dumpValues, secretsIn } from '../model/values';
@@ -213,13 +213,21 @@ export async function removeApplication(
   const title = `Remove ${i.title}`;
   if (isLeftover(i)) return forgetRecord(i);
   if (i.engine === 'helm') {
+    const unseen = mayMissArgo(feedNow('applications'));
     const r = await confirm({
       title,
       danger: true,
       confirm: 'Remove',
       typeToConfirm: i.name,
       consequences: [
-        `Helm deletes everything it installed as ${i.name} in ${i.namespace}.`,
+        ...(unseen
+          ? [
+              'Argo CD is in this cluster, and you do not see all its applications. If one of them deploys this, deleting the objects takes down what runs, with its data: ask who looks after Argo CD first, or keep the objects.',
+            ]
+          : []),
+        `${unseen ? 'If you do not keep them, ' : ''}Helm deletes everything it installed as ${
+          i.name
+        } in ${i.namespace}.`,
         'Volumes made by a StatefulSet stay, with their data, until you delete them.',
         'Custom resource definitions of the chart stay too.',
         namespaceStays(i.namespace),
@@ -227,6 +235,7 @@ export async function removeApplication(
       option: {
         label: 'Keep its objects running',
         help: 'Helm only forgets the release: nothing is deleted, and nothing updates it any more.',
+        initial: unseen,
       },
     });
     if (!r) return false;
