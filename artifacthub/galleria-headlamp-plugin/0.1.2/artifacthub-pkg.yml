@@ -1,0 +1,20 @@
+version: 0.1.2
+name: galleria-headlamp-plugin
+displayName: "Galleria"
+createdAt: "2026-12-31T11:56:16Z"
+description: "An application store for the cluster: charts from Artifact Hub and your repositories, operators from OLM, installed with Helm, Argo CD or as Git commits, and saved back to Git."
+license: GPL-3.0-only
+homeURL: https://github.com/kalik1/galleria
+keywords: [app store, helm, argo cd, olm, operators, gitops, artifact hub, kubernetes]
+links:
+  - name: Source
+    url: https://github.com/kalik1/galleria
+  - name: Image (initContainer)
+    url: https://github.com/kalik1/galleria/pkgs/container/galleria-headlamp-plugin
+  - name: Hub image
+    url: https://github.com/kalik1/galleria/pkgs/container/galleria-hub
+annotations:
+  headlamp/plugin/archive-url: "https://github.com/kalik1/galleria/releases/download/v0.1.2/galleria-headlamp-plugin-0.1.2.tar.gz"
+  headlamp/plugin/archive-checksum: "SHA256:efe31db9579fa3c7026c520badca77755eee7c73ec93395b170f0cb095c6b1f1"
+  headlamp/plugin/version-compat: ">=0.46"
+  headlamp/plugin/distro-compat: "in-cluster,web"
