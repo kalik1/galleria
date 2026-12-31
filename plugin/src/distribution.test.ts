@@ -99,10 +99,14 @@ describe('the plugin in Headlamp', () => {
     ['headlamp-values.yaml', (d: any) => d],
     ['k4all-headlamp-overrides.yaml', (d: any) => d.spec.componentOverrides.headlamp.values],
   ] as const) {
-    it(`${file}: the image of this version, its own command, entries named galleria-plugin`, () => {
+    it(`${file}: the image of the release, its own command, entries named galleria-plugin`, () => {
       const v = values(load(file)[0]);
       const init = v.initContainers.find((c: any) => c.name === 'galleria-plugin');
-      expect(init.image).toBe(`ghcr.io/kalik1/galleria-headlamp-plugin:${version}`);
+      // A release candidate leaves the last release's here; its hub is its own.
+      const [image, tag] = init.image.split(':');
+      expect(image).toBe('ghcr.io/kalik1/galleria-headlamp-plugin');
+      if (version.includes('-')) expect(tag).toMatch(/^\d+\.\d+\.\d+$/);
+      else expect(tag).toBe(version);
       expect(init.command).toEqual(JSON.parse(cmd));
       expect(v.volumes.map((x: any) => x.name)).toEqual(['galleria-plugin']);
       expect(v.volumeMounts).toEqual([

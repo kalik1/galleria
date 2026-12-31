@@ -19,8 +19,10 @@ name: Release
 # A tag whose version has a suffix (v<version>-rc.1: any "-") is a release
 # candidate: the same image and assets, as a GitHub pre-release that never
 # becomes "Latest", no Artifact Hub metadata on main (Artifact Hub lists
-# releases only), and README.md and distribution/ keep the pins of the last
-# release (only plugin/package.json takes the candidate's version).
+# releases only), and the plugin's image in README.md and distribution/ stays
+# the last release's. plugin/package.json takes the candidate's version, and
+# so does the hub (distribution/hub/hub.yaml, HUB_VERSION): the plugin
+# installs the hub it was built with, so a candidate is tried as a whole.
 
 on:
   push:
@@ -70,9 +72,9 @@ jobs:
             exit 1
           fi
           if [[ "${VERSION}" == *-* ]]; then
-            # A release candidate: main keeps the last release's pins.
+            # A release candidate: main keeps the last release's plugin pins.
             PRERELEASE=true
-            echo "::notice::${GITHUB_REF_NAME} is a pre-release: the pins in README.md and distribution/ are not checked"
+            echo "::notice::${GITHUB_REF_NAME} is a pre-release: the plugin pins in README.md and distribution/ are not checked"
           else
             PRERELEASE=false
             # Every pinned image reference in the docs, the distribution files
