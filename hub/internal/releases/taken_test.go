@@ -41,6 +41,19 @@ metadata:
     helm.sh/resource-policy: keep
 `
 
+// Helm looks for its policy on the document, not on what a List holds.
+const listOf = `---
+apiVersion: v1
+kind: List
+items:
+- apiVersion: v1
+  kind: ConfigMap
+  metadata:
+    name: web
+    annotations:
+      helm.sh/resource-policy: keep
+`
+
 // cluster is an API server with one release, shop/shop, of the config maps
 // web and db. It remembers every write.
 type cluster struct {
@@ -157,6 +170,8 @@ func TestUninstallAsksWhoManagesTheObjects(t *testing.T) {
 		"one that fails":               {live: map[string]string{"db": own}, broken: map[string]int{"web": http.StatusInternalServerError}, refused: "to see who manages it"},
 		"a kind that is gone":          {manifest: manifestOf + "---\napiVersion: v1\nkind: Widget\nmetadata:\n  name: w\n", live: map[string]string{"web": own, "db": own}, refused: "reading what shop installed"},
 		"a tracked one Helm keeps":     {manifest: keptOf, live: map[string]string{"web": tracked}},
+		"kept, as Helm reads the word": {manifest: strings.Replace(keptOf, ": keep", `: " Keep"`, 1), live: map[string]string{"web": tracked}},
+		"a tracked one in a List":      {manifest: listOf, live: map[string]string{"web": tracked}, refused: "the Argo CD application store manages what it installed (configmaps/web)", conflict: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cl := &cluster{manifest: c.manifest, live: c.live, broken: c.broken, hook: c.refused != ""}

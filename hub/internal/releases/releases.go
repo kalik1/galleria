@@ -18,6 +18,7 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/kube"
 	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/releaseutil"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -485,15 +486,17 @@ func refuseTaken(cfg *action.Configuration, namespace, name, verb string, manife
 			continue
 		}
 		seen[m] = true
+		if verb == uninstalled {
+			var err error
+			if m, err = deletedOf(m); err != nil {
+				return fmt.Errorf("reading what %s installed: %w", name, err)
+			}
+		}
 		list, err := cfg.KubeClient.Build(strings.NewReader(m), false)
 		if err != nil {
 			return fmt.Errorf("reading what %s installed: %w", name, err)
 		}
 		for _, i := range list {
-			// The manifest's own word, before the live object replaces it.
-			if o, err := meta.Accessor(i.Object); err == nil && verb == uninstalled && o.GetAnnotations()[kube.ResourcePolicyAnno] == kube.KeepPolicy {
-				continue // an uninstall leaves it where it is
-			}
 			if err := i.Get(); apierrors.IsNotFound(err) {
 				continue
 			} else if err != nil {
@@ -524,6 +527,24 @@ func refuseTaken(cfg *action.Configuration, namespace, name, verb string, manife
 		Message: fmt.Sprintf("Managed elsewhere: %s was not %s, because %s manages what it installed (%s%s). Remove the Helm release with its objects kept: only its record goes.",
 			name, verb, strings.Join(sorted(owners), " and "), strings.Join(what, ", "), more),
 	}}
+}
+
+// deletedOf is the part of a manifest an uninstall deletes: Helm leaves a
+// document with its policy "keep" where it is. It reads the document's own
+// annotations only: what a List holds is deleted, whatever its items say.
+func deletedOf(manifest string) (string, error) {
+	_, docs, err := releaseutil.SortManifests(releaseutil.SplitManifests(manifest), nil, releaseutil.UninstallOrder)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, d := range docs {
+		if d.Head.Metadata != nil && strings.ToLower(strings.TrimSpace(d.Head.Metadata.Annotations[kube.ResourcePolicyAnno])) == kube.KeepPolicy {
+			continue
+		}
+		b.WriteString("\n---\n" + d.Content)
+	}
+	return b.String(), nil
 }
 
 func sorted(set map[string]bool) []string {
