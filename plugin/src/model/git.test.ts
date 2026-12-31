@@ -4,6 +4,7 @@ import {
   applicationFiles,
   appsPathProblem,
   compare,
+  deployedBy,
   entriesOf,
   findRoot,
   GitTarget,
@@ -286,6 +287,24 @@ describe('a repository laid out before Galleria', () => {
       ['two', 'onlyGit'],
       ['web', 'differs'],
     ]);
+  });
+
+  it('knows what the root deploys where Argo CD leaves no mark on it', () => {
+    const web = plain('web', 'web');
+    const listed = (r: object) => ({
+      ...root,
+      status: {
+        resources: [
+          { group: 'argoproj.io', kind: 'Application', namespace: 'argocd', name: 'web', ...r },
+        ],
+      },
+    });
+    expect(deployedBy(root, web)).toBe(false);
+    expect(deployedBy(listed({ status: 'OutOfSync' }), web)).toBe(true);
+    expect(deployedBy(listed({ namespace: 'other' }), web)).toBe(false);
+    expect(deployedBy(listed({ kind: 'AppProject' }), web)).toBe(false);
+    // The mark counts more: another one took it.
+    expect(deployedBy(listed({}), track(web, 'another'))).toBe(false);
   });
 
   it('shows what a chart of applications makes, which no file holds', () => {

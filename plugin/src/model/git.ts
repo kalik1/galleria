@@ -655,9 +655,23 @@ const isApplication = (o: Obj) =>
 const isSubscription = (o: Obj) =>
   o.kind === 'Subscription' && !!o.apiVersion?.startsWith('operators.coreos.com/');
 
-/** Does the root of a target deploy this object (an app of apps)? */
-export const deployedBy = (root: Obj | null, o: Obj): boolean =>
-  !!root && o !== root && trackedBy(o) === root.metadata.name;
+/**
+ * Does the root of a target deploy this object (an app of apps)? Argo CD
+ * marks it, or else the root lists it: one that tracks by a label charts set
+ * too, as Argo CD 2 does by default, leaves no other sign.
+ */
+export function deployedBy(root: Obj | null, o: Obj): boolean {
+  if (!root || o === root) return false;
+  const by = trackedBy(o);
+  if (by) return by === root.metadata.name;
+  return !!root.status?.resources?.some(
+    (r: any) =>
+      r.kind === o.kind &&
+      r.name === o.metadata.name &&
+      (r.namespace ?? '') === (o.metadata.namespace ?? '') &&
+      (r.group ?? '') === (o.apiVersion?.includes('/') ? o.apiVersion.split('/')[0] : '')
+  );
+}
 
 /**
  * The applications and operators a target's files define: those in the
