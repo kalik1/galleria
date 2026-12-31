@@ -199,6 +199,15 @@ describe("the login of a chart's repository", () => {
     expect(sourceAt('', [source('empty', '')])).toBeUndefined();
   });
 
+  it('is not of a Source that is turned off', () => {
+    const off = source('off', 'oci://ghcr.io/shop/charts', {
+      disabled: true,
+      secretRef: { name: 'source-off' },
+    });
+    expect(sourceAt('oci://ghcr.io/shop/charts', [off])).toBeUndefined();
+    expect(sourceAt('oci://ghcr.io/shop/charts', [off, ...sources])).toBe('shop');
+  });
+
   it('is found for a Helm release too', () => {
     const r = { ...release('web', 'shop'), repo: 'oci://ghcr.io/shop/charts' };
     expect(installedApps(world({ releases: [r], sources }))[0].chart?.source).toBe('shop');

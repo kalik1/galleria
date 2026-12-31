@@ -159,8 +159,11 @@ Controls a role does not allow are disabled with the reason.
 - The newest version is the highest number. When it was published more than
   30 days before the one in use, it is shown apart and not counted as an
   update: it may come from a numbering given up since. That needs the dates
-  of the repository's index, or of the registry. The store does not look at
-  them and offers the highest number.
+  of the repository's index. For a registry the hub reads them, of the
+  version in use and of the five highest above it, and only when there is a
+  higher one. Each is a pull for a registry that counts them, as Docker Hub
+  does, again when the page is loaded again. The store does not look at dates
+  and offers the highest number.
 - While the hub is down, the API server cannot finish deleting namespaces
   (it waits for every API group to answer):
   [ADR-0004](docs/adr/0004-releases-do-not-announce-delete.md).

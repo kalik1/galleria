@@ -71,8 +71,12 @@ export interface World {
 export function sourceAt(repoURL: string | undefined, sources: Obj[] = []): string | undefined {
   const bare = (u?: string) => (u ?? '').trim().replace(/\/+$/, '');
   if (!bare(repoURL)) return undefined;
+  // One that is turned off gives nothing, and the hub would refuse the chart for it.
   const here = sources.filter(
-    s => s.spec?.type !== 'ArtifactHub' && bare(s.spec?.url) === bare(repoURL)
+    s =>
+      !s.spec?.disabled &&
+      s.spec?.type !== 'ArtifactHub' &&
+      bare(s.spec?.url) === bare(repoURL)
   );
   return (here.find(s => s.spec?.secretRef) ?? here[0])?.metadata.name;
 }

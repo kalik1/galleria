@@ -32,6 +32,23 @@ describe('the next version', () => {
     expect(updateFor('0.21.4', list.reverse())).toEqual(next);
   });
 
+  it('is not one without a date beside such numbers', () => {
+    // The hub dates the highest five only.
+    const many = ['7.0.2', '7.0.1', '7.0.0', '6.9.0', '6.8.0'].map(x =>
+      v(x, '2026-03-02T00:00:00Z')
+    );
+    const list = [...many, v('6.7.0'), v('6.6.0'), v('0.21.4', '2026-09-20T00:00:00Z')];
+    expect(updateFor('0.21.4', list)).toEqual({
+      version: '7.0.2',
+      jump: 'major',
+      older: '2026-03-02T00:00:00Z',
+    });
+    expect(updateFor('0.21.4', [...list, v('0.21.5', '2026-10-01T00:00:00Z')])).toEqual({
+      version: '0.21.5',
+      jump: 'patch',
+    });
+  });
+
   it('is an ordinary update when an older line got its fixes a little later', () => {
     expect(
       updateFor('10.6.4', [v('10.7.0', '2026-12-20T00:00:00Z'), v('10.6.4', '2027-01-08T00:00:00Z')])
