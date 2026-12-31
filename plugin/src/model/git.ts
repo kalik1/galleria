@@ -127,10 +127,11 @@ export const sameRepo = (a: string, b: string) => normalUrl(a) === normalUrl(b);
 export const rootName = (t: GitTarget) => `galleria-${t.metadata.name}`;
 
 /**
- * The Application that deploys everything under the target's path. In the
- * patterns of Argo CD * crosses folders: when the Applications lie in the
- * target's own folder, a source that does not go deeper reads them, or it
- * would apply every manifest the folder holds.
+ * The Application that deploys what lies in the target's folders. In the
+ * patterns of Argo CD * crosses folders, so what lies deeper is left out by
+ * name: a folder below may have a root of its own, and two would take the
+ * same applications from each other, each with prune. When the Applications
+ * lie in the target's own folder, a source that does not go deeper reads them.
  */
 export function rootApplication(
   t: GitTarget,
@@ -143,7 +144,16 @@ export function rootApplication(
     path: pathOfTarget(t) || '.',
   };
   const apps = appsPathOf(t);
-  const deep = (include: string) => ({ ...from, directory: { recurse: true, include } });
+  const only = (...dirs: string[]) => {
+    const each = (end: string) => {
+      const all = dirs.map(d => d + end);
+      return all.length > 1 ? `{${all.join()}}` : all[0];
+    };
+    return {
+      ...from,
+      directory: { recurse: true, include: each('/*.yaml'), exclude: each('/*/*') },
+    };
+  };
   return withPolicy(
     {
       apiVersion: `${G.argo}/v1alpha1`,
@@ -161,9 +171,9 @@ export function rootApplication(
         project: 'default',
         destination: { server: 'https://kubernetes.default.svc', namespace: argoNamespace },
         ...(apps
-          ? { source: deep(`{${apps}/*.yaml,operators/*.yaml}`) }
+          ? { source: only(apps, 'operators') }
           : {
-              sources: [{ ...from, directory: { include: '*.yaml' } }, deep('operators/*.yaml')],
+              sources: [{ ...from, directory: { include: '*.yaml' } }, only('operators')],
             }),
         syncPolicy: {},
       },
@@ -175,29 +185,38 @@ export function rootApplication(
 
 /**
  * The root Application of a target, if the cluster has one (made here or by
- * hand). Of several on its folder, the one that follows its branch; with
- * none there, one that reads the applications' folder in another way.
+ * hand): the one that has the applications' folder, or reads it in another
+ * way, before one on the target's folder, which may read other files. One
+ * that follows another branch comes last, but counts: a second root would
+ * deploy the same applications.
  */
 export function findRoot(t: GitTarget, apps: Obj[]): Obj | null {
   const made = apps.find(
     a => a.metadata.name === rootName(t) && gitSources(a).some(s => sameRepo(s.repoURL, t.spec.url))
   );
   if (made) return made;
-  const follows = (ok: (revision: string) => boolean) =>
+  const on = (dir: string, ok: (revision: string) => boolean) =>
     apps.find(a =>
       gitSources(a).some(
         s =>
           !s.ref &&
           sameRepo(s.repoURL, t.spec.url) &&
-          folder(s.path) === pathOfTarget(t) &&
+          folder(s.path) === dir &&
           ok((s.revision || 'HEAD').replace(/^refs\/heads\//, ''))
       )
     );
+  const reads = (a: Obj) => readsFile(a, t, appFile(t, 'x')) === true;
+  const [own, above] = [appsDir(t), pathOfTarget(t)];
+  const [branch, head] = [(r: string) => r === branchOf(t), (r: string) => r === 'HEAD'];
   return (
-    follows(r => r === branchOf(t)) ??
-    follows(r => r === 'HEAD') ??
-    follows(() => true) ??
-    apps.find(a => followed(a, t) === null && readsFile(a, t, appFile(t, 'x')) === true) ??
+    on(own, branch) ??
+    on(own, head) ??
+    apps.find(a => followed(a, t) === null && reads(a)) ??
+    on(above, branch) ??
+    on(above, head) ??
+    on(own, () => true) ??
+    on(above, () => true) ??
+    apps.find(reads) ??
     null
   );
 }
@@ -638,9 +657,23 @@ const isApplication = (o: Obj) =>
 const isSubscription = (o: Obj) =>
   o.kind === 'Subscription' && !!o.apiVersion?.startsWith('operators.coreos.com/');
 
-/** Does the root of a target deploy this object (an app of apps)? */
-export const deployedBy = (root: Obj | null, o: Obj): boolean =>
-  !!root && o !== root && trackedBy(o) === root.metadata.name;
+/**
+ * Does the root of a target deploy this object (an app of apps)? Argo CD
+ * marks it, or else the root lists it: one that tracks by a label charts set
+ * too, as Argo CD 2 does by default, leaves no other sign.
+ */
+export function deployedBy(root: Obj | null, o: Obj): boolean {
+  if (!root || o === root) return false;
+  const by = trackedBy(o);
+  if (by) return by === root.metadata.name;
+  return !!root.status?.resources?.some(
+    (r: any) =>
+      r.kind === o.kind &&
+      r.name === o.metadata.name &&
+      (r.namespace ?? '') === (o.metadata.namespace ?? '') &&
+      (r.group ?? '') === (o.apiVersion?.includes('/') ? o.apiVersion.split('/')[0] : '')
+  );
+}
 
 /**
  * The applications and operators a target's files define: those in the

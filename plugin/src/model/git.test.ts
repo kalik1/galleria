@@ -4,6 +4,7 @@ import {
   applicationFiles,
   appsPathProblem,
   compare,
+  deployedBy,
   entriesOf,
   findRoot,
   GitTarget,
@@ -86,6 +87,7 @@ describe('Git layout', () => {
     expect(r.spec.source.directory).toEqual({
       recurse: true,
       include: '{apps/*.yaml,operators/*.yaml}',
+      exclude: '{apps/*/*,operators/*/*}',
     });
   });
 });
@@ -339,6 +341,24 @@ describe('a repository laid out before Galleria', () => {
     ]);
   });
 
+  it('knows what the root deploys where Argo CD leaves no mark on it', () => {
+    const web = plain('web', 'web');
+    const listed = (r: object) => ({
+      ...root,
+      status: {
+        resources: [
+          { group: 'argoproj.io', kind: 'Application', namespace: 'argocd', name: 'web', ...r },
+        ],
+      },
+    });
+    expect(deployedBy(root, web)).toBe(false);
+    expect(deployedBy(listed({ status: 'OutOfSync' }), web)).toBe(true);
+    expect(deployedBy(listed({ namespace: 'other' }), web)).toBe(false);
+    expect(deployedBy(listed({ kind: 'AppProject' }), web)).toBe(false);
+    // The mark counts more: another one took it.
+    expect(deployedBy(listed({}), track(web, 'another'))).toBe(false);
+  });
+
   it('shows what a chart of applications makes, which no file holds', () => {
     const chart = [{ path: 'clusters/home/Chart.yaml', content: 'name: all\n' }];
     const r = rootOf();
@@ -388,10 +408,13 @@ describe('a repository laid out before Galleria', () => {
         valuesFile(target, 'x'),
         'clusters/home/charts/x/templates/x.yaml',
         'clusters/home/resources/x/service-x.yaml',
+        // A folder below may have a root of its own already.
+        `${appFile(target, 'media/x')}`,
+        operatorFile(target, 'old/x'),
       ].map(p => readsFile(r, target, p));
     };
     for (const p of ['apps', 'argo/applications', '.'])
-      expect(read(at(p)), p).toEqual([true, true, false, false, false]);
+      expect(read(at(p)), p).toEqual([true, true, false, false, false, false, false]);
     expect(rootApplication(t, 'argocd').spec.source.directory.include).toBe(
       '{apps/*.yaml,operators/*.yaml}'
     );
@@ -436,6 +459,23 @@ describe('a repository laid out before Galleria', () => {
       unread: true,
       title: expect.stringContaining('clusters/home/operators'),
     });
+  });
+
+  it('takes the root of the applications, not the one of the folder above it', () => {
+    const from = (path: string, more: any = {}) => rootOf(undefined, { path, ...more });
+    const [above, own] = [from('clusters/home'), from('clusters/home/apps')];
+    expect(findRoot(t, [above, own])).toBe(own);
+    expect(rootGap(own, t)).toBeNull();
+    expect(findRoot(t, [above, from('clusters/home/other')])).toBe(above);
+    // A second one would deploy the same files, whatever this one follows or is made with.
+    const next = from('clusters/home/apps', { targetRevision: 'next' });
+    expect(findRoot(t, [next])).toBe(next);
+    expect(rootGap(next, t)?.text).toContain('next');
+    expect(findRoot(t, [next, own])).toBe(own);
+    const kustomized = from('clusters/home/apps', { kustomize: {} });
+    expect(findRoot(t, [kustomized])).toBe(kustomized);
+    const all = rootOf({ recurse: true }, { path: '.', targetRevision: 'next' });
+    expect(findRoot(t, [all])).toBe(all);
   });
 
   it('looks at each file of a large repository a few times only', () => {
