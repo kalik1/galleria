@@ -2,11 +2,19 @@
 
 import Box from '@mui/material/Box';
 import React from 'react';
-import { currentCluster } from '../../api/client';
-import { useArgo, useGitTargets } from '../../api/env';
+import { currentCluster, kget } from '../../api/client';
+import { useArgo, useGitTargets, useInstalled } from '../../api/env';
+import { useAsk } from '../../api/feeds';
 import { repositorySecret } from '../../model/argo';
 import { nameProblem } from '../../model/chartRef';
-import { GitTarget } from '../../model/git';
+import {
+  appsPathOf,
+  appsPathProblem,
+  findRoot,
+  GitTarget,
+  rootApplication,
+  rootName,
+} from '../../model/git';
 import { G, Obj } from '../../model/types';
 import { gitHref, hrefFor, useNav } from '../../shell/nav';
 import { useSettings } from '../../shell/settings';
@@ -74,6 +82,36 @@ export function TargetForm({ target }: { target?: GitTarget }) {
   const [name, setName] = React.useState<string | null>(target?.metadata.name ?? null);
   const [branch, setBranch] = React.useState<string | undefined>(s?.branch ?? 'main');
   const [path, setPath] = React.useState<string | undefined>(s ? s.path : `clusters/${cluster}`);
+  const [appsPath, setAppsPath] = React.useState<string | undefined>(s?.appsPath);
+  // An API server drops a field its kind does not have: an older hub's has no such folder.
+  const schema = useAsk('gittarget fields', () =>
+    kget(`/openapi/v3/apis/${G.galleria}/v1alpha1`).then(d =>
+      Object.entries<any>(d.components?.schemas ?? {}).some(
+        ([k, v]) => k.endsWith('.GitTarget') && !!v.properties?.spec?.properties?.appsPath
+      )
+    )
+  );
+  const inst = useInstalled();
+  const written = target
+    ? inst.items.filter(i => i.gitTarget === target.metadata.name && !i.root).length
+    : 0;
+  const root = target
+    ? findRoot(
+        target,
+        inst.items.filter(i => i.engine === 'argo').map(i => i.obj as Obj)
+      )
+    : null;
+  const ownRoot = root && root.metadata.name === rootName(target as GitTarget) ? root : null;
+  // Its root would delete what it no longer finds, so the folder stays while something is in it.
+  const appsFixed = !schema.data
+    ? schema.loading
+      ? 'Asking the cluster whether it can be chosen.'
+      : 'Galleria’s hub in this cluster is older than this choice: update it under Setup.'
+    : target && !inst.loaded
+    ? 'Reading what is in it.'
+    : written || ownRoot?.status?.resources?.length
+    ? 'It cannot change any more: Galleria already wrote applications there.'
+    : null;
   const [provider, setProvider] = React.useState<Provider | null>(s?.provider ?? null);
   const [apiURL, setApi] = React.useState(s?.apiURL);
   const [mode, setMode] = React.useState<'Direct' | 'PullRequest'>(s?.mode ?? 'Direct');
@@ -104,6 +142,7 @@ export function TargetForm({ target }: { target?: GitTarget }) {
     urlProblem(url) ??
     (n ? nameBad : 'Give it a name.') ??
     pathBad ??
+    (appsFixed ? null : appsPathProblem(appsPath)) ??
     authProblem(auth) ??
     (isSsh && auth.kind === 'password'
       ? 'An SSH address signs in with a key'
@@ -119,6 +158,7 @@ export function TargetForm({ target }: { target?: GitTarget }) {
       url: url.trim(),
       branch: branch || 'main',
       path: (path ?? '').replace(/\/+$/, ''),
+      appsPath: appsFixed ? s?.appsPath : appsPath || (s?.appsPath ? 'apps' : undefined),
       provider: p,
       mode,
       apiURL: apiURL || undefined,
@@ -156,6 +196,16 @@ export function TargetForm({ target }: { target?: GitTarget }) {
           insecure,
         }),
       });
+    const next = after as GitTarget;
+    if (target && ownRoot && appsPathOf(next) !== appsPathOf(target)) {
+      const want = rootApplication(next, ownRoot.metadata.namespace ?? argo.namespace).spec;
+      const rootSpec = { ...ownRoot.spec };
+      for (const k of ['source', 'sources']) {
+        if (want[k]) rootSpec[k] = want[k];
+        else delete rootSpec[k];
+      }
+      others.push({ op: 'update', before: ownRoot, after: { ...ownRoot, spec: rootSpec } });
+    }
     const ok = await previewChange({
       title: target ? `Change the repository ${n}` : `Connect ${n}`,
       op: target ? 'update' : 'create',
@@ -214,6 +264,25 @@ export function TargetForm({ target }: { target?: GitTarget }) {
           help="Galleria reads and writes only here: several clusters can share a repository."
         >
           <TextInput id="g-path" value={path} onChange={setPath} mono />
+        </Field>
+        <Field
+          label="Folder of its applications"
+          id="g-apps"
+          problem={appsFixed ? null : appsPathProblem(appsPath)}
+          help={
+            appsFixed ??
+            'Inside the folder above, where new Applications are written: apps, another one your repository has, or . for the folder above itself. Values, resources and operators keep folders of their own beside it.'
+          }
+        >
+          <TextInput
+            id="g-apps"
+            value={appsPath}
+            onChange={setAppsPath}
+            placeholder="apps"
+            disabled={!!appsFixed}
+            width={240}
+            mono
+          />
         </Field>
       </Step>
       <Step n={2} title="Signing in">
