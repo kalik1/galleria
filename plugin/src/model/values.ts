@@ -9,6 +9,9 @@
  */
 
 import yaml from 'js-yaml';
+import { isMap, isScalar, parseDocument } from 'yaml';
+import { deepEqual } from './patch';
+import { blockEnd, columnOf, lineStart, pad, pairEnd } from './yamlText';
 
 export type Values = Record<string, any>;
 export type Path = (string | number)[];
@@ -402,4 +405,90 @@ export function secretsIn(o: any, base = ''): string[] {
       return secretsIn(v, p);
     }),
   ];
+}
+
+type Edit = { path: string[]; key: string; value: any; gone: boolean };
+
+/** What turns `a` into `b`, each at the deepest map both have. */
+function editsOf(a: Values, b: Values, path: string[] = []): Edit[] {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(key =>
+    deepEqual(a[key], b[key])
+      ? []
+      : plain(a[key]) && plain(b[key]) && Object.keys(a[key]).length
+      ? editsOf(a[key], b[key], [...path, key])
+      : [{ path, key, value: b[key], gone: !(key in b) }]
+  );
+}
+
+/** One change in the lines it is about; null when the text is not laid out in lines there. */
+function inLines(text: string, { path, key, value, gone }: Edit): string | null {
+  const doc = parseDocument(text);
+  const map = path.length ? doc.getIn(path, true) : doc.contents;
+  if (!isMap(map) || map.flow || !map.items.length) return null;
+  const start = (p: any): number => p.key.range[0];
+  const col = columnOf(text, start(map.items[0]));
+  const lines = pad(
+    dumpValues({ [key]: value })
+      .trimEnd()
+      .split('\n'),
+    col
+  );
+  const pair: any = map.items.find((p: any) => p.key?.value === key);
+  if (!pair) {
+    const end = blockEnd(text, start(map.items[0]));
+    return `${text.slice(0, end)}\n${lines.join('\n')}${text.slice(end)}`;
+  }
+  const from = start(pair);
+  if (gone) {
+    const next = text.indexOf('\n', pairEnd(text, from));
+    return text.slice(0, lineStart(text, from)) + (next < 0 ? '' : text.slice(next + 1));
+  }
+  const node = pair.value;
+  // A setting in one line keeps the comment behind it.
+  if (
+    isScalar(node) &&
+    node.range &&
+    node.range[1] > node.range[0] &&
+    !/\n/.test(text.slice(node.range[0], node.range[1])) &&
+    lines.length === 1 &&
+    !/^BLOCK/.test(node.type ?? '')
+  ) {
+    const [one] = pad(dumpValues({ x: value }).trimEnd().split('\n'), 0);
+    return text.slice(0, node.range[0]) + one.slice(3) + text.slice(node.range[1]);
+  }
+  return text.slice(0, from) + lines.join('\n').trimStart() + text.slice(pairEnd(text, from));
+}
+
+/**
+ * The text with the values of a form in it: only what differs is changed,
+ * and the comments stay. A text that cannot be changed line by line is
+ * laid out anew, with its comments when it can be.
+ */
+export function intoText(text: string, next: Values): string {
+  const whole = dumpValues(next);
+  const says = (s: string) => {
+    const { values, error } = parseValues(s);
+    return !error && deepEqual(values, next);
+  };
+  const { values: now, error } = parseValues(text);
+  if (error || !Object.keys(next).length) return whole;
+  if (!Object.keys(now).length) {
+    const both = text.trim() ? `${text.trimEnd()}\n${whole}` : whole;
+    return says(both) ? both : whole;
+  }
+  const edits = editsOf(now, next);
+  try {
+    let out: string | null = text;
+    for (const e of edits) out = out === null ? null : inLines(out, e);
+    if (out !== null && says(out)) return out;
+    const doc = parseDocument(text);
+    for (const { path, key, value, gone } of edits)
+      if (gone) doc.deleteIn([...path, key]);
+      // Written by the same hand as a whole file: it quotes "yes", which Helm reads as true.
+      else doc.setIn([...path, key], parseDocument(dumpValues({ x: value })).get('x', true));
+    const anew = doc.toString({ lineWidth: 0 });
+    return says(anew) ? anew : whole;
+  } catch {
+    return whole;
+  }
 }

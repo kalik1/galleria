@@ -15,7 +15,7 @@ import { useArgo, useGitTargets, useInstalled } from '../../api/env';
 import { refetch, useAsk, useFeed } from '../../api/feeds';
 import { readTree } from '../../api/hub';
 import { runTask } from '../../api/tasks';
-import { appState, refreshPatch } from '../../model/argo';
+import { appState, chartOf, refreshPatch } from '../../model/argo';
 import { nameProblem } from '../../model/chartRef';
 import { cleanForDiff, likeOrder } from '../../model/diff';
 import { count } from '../../model/format';
@@ -398,9 +398,9 @@ function Apps({
     <Panel dense>
       {rows.some(r => r.entry?.ownLayout) && (
         <Notice tone="idle">
-          Applications in files Galleria did not write are shown here, and changed in Git. New ones
-          are written to {appsDir(target) || 'the top of the repository'}: choose another folder
-          under Connection.
+          Files Galleria did not write stay as their authors laid them out: the version and values
+          of a chart are changed in them, the rest in Git. New applications are written to{' '}
+          {appsDir(target) || 'the top of the repository'}: choose another folder under Connection.
         </Notice>
       )}
       <DataTable
@@ -476,6 +476,19 @@ function Apps({
             align: 'right',
             cell: r => (
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
+                {r.entry?.ownLayout && r.live && chartOf(r.live) && (
+                  <LinkAction
+                    variant="text"
+                    to={appHref(
+                      'argo',
+                      r.live.metadata.namespace ?? '',
+                      r.live.metadata.name,
+                      'settings'
+                    )}
+                  >
+                    Settings
+                  </LinkAction>
+                )}
                 {r.entry?.ownLayout && r.drift !== 'broken' && (
                   <LinkAction
                     variant="text"
@@ -909,7 +922,9 @@ function Files({ target, tree, reread }: { target: GitTarget; tree: Tree; reread
       files: () =>
         remove
           ? { write: [], remove: [cur.path] }
-          : { write: [{ path: cur.path, content: (draft as { text: string }).text }] },
+          : {
+              write: [{ path: cur.path, content: (draft as { text: string }).text, exact: true }],
+            },
       argo: argoContext(argo.namespace),
     });
     if (done) {

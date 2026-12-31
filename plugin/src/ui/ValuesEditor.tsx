@@ -20,6 +20,7 @@ import {
   filterGroups,
   getAt,
   humanize,
+  intoText,
   leafPaths,
   mergeValues,
   parseValues,
@@ -68,7 +69,7 @@ export function ValuesEditor({
     [parsed, def, schema]
   );
   const n = leafPaths(parsed.values).length;
-  const set = (v: Values) => onChange(dumpValues(v));
+  const set = (v: Values) => onChange(intoText(text, v));
   const live = shortcuts.filter((s): s is Shortcut => !!s);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>

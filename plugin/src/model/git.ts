@@ -49,6 +49,8 @@ export interface GitTarget extends Obj {
 export interface GitFile {
   path: string;
   content: string;
+  /** To be written as it is: a person's text, or a change made in it. */
+  exact?: boolean;
 }
 
 export interface Tree {
@@ -830,7 +832,7 @@ export function changesFrom(
   const at = (p: string) => tree?.files.find(f => f.path === p)?.content ?? null;
   return [
     ...files
-      .map(f => ({ ...f, content: asWritten(at(f.path), f.content) }))
+      .map(f => (f.exact ? f : { ...f, content: asWritten(at(f.path), f.content) }))
       .filter(f => at(f.path) !== f.content)
       .map(f => ({ path: f.path, content: f.content, base: at(f.path), check: !!tree })),
     ...remove
