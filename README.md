@@ -128,6 +128,10 @@ kubectl apply --server-side -k distribution/hub
 kubectl apply -f distribution/rbac.yaml
 ```
 
+To update, change the plugin's version the same way. Then reload the page
+with an empty cache, as a browser may keep the old plugin for a while, and
+take the hub's new version in Setup.
+
 ## Access
 
 `distribution/rbac.yaml` has four roles. They give Galleria's own API; what
@@ -149,6 +153,14 @@ Controls a role does not allow are disabled with the reason.
 - Each read of a Git target is a shallow clone in the hub's memory (the hub
   keeps no checkout): repositories with thousands of files, or large ones,
   are slow to compare and limited by the hub's 512 MiB.
+- Charts of a private repository need it under Sources, with its login. Every
+  application whose chart comes from exactly that address is then checked
+  with it, also one Galleria did not write.
+- The newest version is the highest number. When it was published more than
+  30 days before the one in use, it is shown apart and not counted as an
+  update: it may come from a numbering given up since. That needs the dates
+  of the repository's index, or of the registry. The store does not look at
+  them and offers the highest number.
 - While the hub is down, the API server cannot finish deleting namespaces
   (it waits for every API group to answer):
   [ADR-0004](docs/adr/0004-releases-do-not-announce-delete.md).

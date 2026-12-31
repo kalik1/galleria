@@ -6,7 +6,7 @@ import { useArgo, useGitTargets, useInstalled } from '../api/env';
 import { readTree, useHub } from '../api/hub';
 import { Update, useUpdates } from '../api/updates';
 import { compareVersions } from '../model/chartRef';
-import { count } from '../model/format';
+import { count, dateTime, ms } from '../model/format';
 import { Installed } from '../model/installed';
 import { appHref, hrefFor } from '../shell/nav';
 import { approvePlan, changeApplication, currentSettings, keeperOf } from '../ui/actions';
@@ -200,6 +200,22 @@ export default function UpdatesView() {
           ]}
         />
       </Panel>
+      {up.doubtful.length > 0 && (
+        <Panel title="A higher number, but an older version">
+          <Box sx={{ fontSize: t.type.body, color: t.muted, mb: 1 }}>
+            Published long before the version you run: perhaps from a numbering its authors gave up.
+            It is not counted as an update. Who wants it chooses it in the settings.
+          </Box>
+          {up.doubtful.map(({ i, u }) => (
+            <Box key={i.key} sx={{ fontSize: t.type.body, py: 0.25 }}>
+              <RLink to={appHref(i.engine, i.objNamespace, i.name, 'settings')}>{i.title}</RLink>{' '}
+              <Mono muted>
+                {u.version}, of {dateTime(ms(u.older), Date.now())}; you run {i.version}
+              </Mono>
+            </Box>
+          ))}
+        </Panel>
+      )}
       {up.failed.length > 0 && (
         <Panel title="Could not be checked">
           {up.failed.map(({ i, why }) => (

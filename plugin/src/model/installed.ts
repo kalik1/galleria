@@ -60,6 +60,21 @@ export interface World {
   workloads: Obj[];
   ingresses: Obj[];
   k4allManifests: Obj[];
+  sources?: Obj[];
+}
+
+/**
+ * The Source of a chart's repository, by its address: who writes an
+ * Application by hand does not name it, and without it a private repository
+ * is asked without its login. The hub gives a login to that address only.
+ */
+export function sourceAt(repoURL: string | undefined, sources: Obj[] = []): string | undefined {
+  const bare = (u?: string) => (u ?? '').trim().replace(/\/+$/, '');
+  if (!bare(repoURL)) return undefined;
+  const here = sources.filter(
+    s => s.spec?.type !== 'ArtifactHub' && bare(s.spec?.url) === bare(repoURL)
+  );
+  return (here.find(s => s.spec?.secretRef) ?? here[0])?.metadata.name;
 }
 
 /** The Application that creates this object (an app of apps), from Argo CD's tracking. */
@@ -221,7 +236,10 @@ export function installedApps(w: World): Installed[] {
   for (const a of w.applications) {
     const m = a.metadata;
     const ann = m.annotations ?? {};
-    const chart = chartOf(a) ?? undefined;
+    const from = chartOf(a);
+    const chart = from
+      ? { ...from, source: from.source ?? sourceAt(from.repoURL, w.sources) }
+      : undefined;
     const set = m.ownerReferences?.find(r => r.kind === 'ApplicationSet');
     // Where Argo CD tracks by a label charts set too, only the parent's list tells.
     const parent =
@@ -276,7 +294,12 @@ export function installedApps(w: World): Installed[] {
       icon: r.icon,
       version: r.chartVersion,
       appVersion: r.appVersion,
-      chart: { repoURL: r.repo ?? '', chart: r.chart, version: r.chartVersion, source: r.source },
+      chart: {
+        repoURL: r.repo ?? '',
+        chart: r.chart,
+        version: r.chartVersion,
+        source: r.source || sourceAt(r.repo, w.sources),
+      },
       // How it runs is said once, by the Application.
       state: taker
         ? {

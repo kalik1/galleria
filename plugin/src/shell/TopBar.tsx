@@ -7,6 +7,8 @@ import Typography from '@mui/material/Typography';
 import React from 'react';
 import { useInstalled } from '../api/env';
 import { refetch, useLive } from '../api/feeds';
+import { HUB_CHANGED } from '../api/hub';
+import { wrote } from '../api/refresh';
 import { summarize } from '../model/installed';
 import { IconAction } from '../ui/kit';
 import { GalleriaMark } from '../ui/Mark';
@@ -30,9 +32,11 @@ export function LiveStamp() {
       component="span"
       role="status"
       title={live.error ?? undefined}
-      sx={{ fontSize: t.type.small, color: live.error ? 'error.main' : t.muted, ...tabular }}
+      sx={{ fontSize: t.type.small, color: live.error && !live.hub ? 'error.main' : t.muted, ...tabular }}
     >
-      {live.error
+      {live.hub
+        ? "Waiting for Galleria's hub"
+        : live.error
         ? live.at
           ? `Last update failed (data from ${s} s ago)`
           : 'The cluster does not answer'
@@ -76,7 +80,7 @@ export function TopBar() {
         </Box>
         <Box sx={{ flex: 1 }} />
         <LiveStamp />
-        <IconAction icon="mdi:refresh" label="Read everything again" onClick={() => refetch()} />
+        <IconAction icon="mdi:refresh" label="Read everything again" onClick={() => { refetch(); wrote(HUB_CHANGED); }} />
       </Box>
       <Tabs
         value={tab}

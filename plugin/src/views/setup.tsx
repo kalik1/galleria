@@ -17,7 +17,7 @@ import {
   useOwnKinds,
 } from '../api/env';
 import { useFeed } from '../api/feeds';
-import { useHub } from '../api/hub';
+import { HUB_CHANGED, useHub } from '../api/hub';
 import {
   applyAll,
   deleteAll,
@@ -30,6 +30,7 @@ import {
 } from '../api/manifests';
 import { can as ask } from '../api/permissions';
 import { clearPermissionCache, useCan } from '../api/permissions';
+import { wrote } from '../api/refresh';
 import { runTask } from '../api/tasks';
 import { compareVersions } from '../model/chartRef';
 import { toYaml } from '../model/git';
@@ -177,7 +178,7 @@ export async function installHub() {
             await applyAll(list, (n, what) => say(what, Math.round((n / list.length) * 100)));
             say('Waiting for it to answer');
             clearPermissionCache();
-            if (!(await waitHub()))
+            if (!(await waitHub(list)))
               throw new Error(
                 'It was applied but does not answer yet. Look at the pod galleria-hub in the namespace galleria: the image may not be reachable.'
               );
@@ -239,7 +240,10 @@ async function removeHub() {
   if (!r) return;
   await runTask(
     { title: "Remove Galleria's hub", detail: 'delete its objects' },
-    async () => deleteAll(await hubObjects(), () => undefined),
+    async () => {
+      await deleteAll(await hubObjects(), () => undefined);
+      wrote(HUB_CHANGED);
+    },
     () => 'Removed'
   ).catch(() => undefined);
 }

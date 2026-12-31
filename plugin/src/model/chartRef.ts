@@ -66,21 +66,38 @@ export function isPrerelease(v: string): boolean {
 
 export type Jump = 'major' | 'minor' | 'patch';
 
-/** The newest version to move to from `current` (a prerelease only from a prerelease), and how far it is. */
+/** An older line gets its fixes weeks after a newer one came out: only more than this is told. */
+const MUCH_OLDER = 30 * 86_400_000;
+
+/**
+ * The newest version to move to from `current` (a prerelease only from a
+ * prerelease), and how far it is. A higher number published long before the
+ * one in use may come from a numbering given up since: any other goes first,
+ * and `older` is its date when there is no other.
+ */
 export function updateFor(
   current: string | undefined,
-  versions: string[]
-): { version: string; jump: Jump } | null {
+  versions: { version: string; created?: string }[]
+): { version: string; jump: Jump; older?: string } | null {
   if (!current || !clean(current)) return null;
   const pre = isPrerelease(current);
+  const since = Date.parse(
+    versions.find(v => clean(v.version) === clean(current) && v.created)?.created ?? ''
+  );
   let best: string | null = null;
-  for (const v of versions) {
+  let older: string | undefined;
+  for (const { version: v, created } of versions) {
     if (!clean(v) || (!pre && isPrerelease(v)) || compareVersions(v, current) <= 0) continue;
-    if (!best || compareVersions(v, best) > 0) best = v;
+    // Without both dates nothing is said: a comparison with NaN is false.
+    const old = Date.parse(created ?? '') < since - MUCH_OLDER ? created : undefined;
+    if (best && (!!old !== !!older ? !!old : compareVersions(v, best) <= 0)) continue;
+    best = v;
+    older = old;
   }
   if (!best) return null;
   const d = semver.diff(clean(current) as string, clean(best) as string) ?? 'patch';
   return {
+    ...(older ? { older } : {}),
     version: best,
     jump: d.includes('major') ? 'major' : d.includes('minor') ? 'minor' : 'patch',
   };

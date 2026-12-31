@@ -397,13 +397,17 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
   );
   const kept = cur.data?.kept;
   const vs = useAsk(
-    hub.status === 'ready' && hasRepo ? `versions ${i.chart?.repoURL} ${i.chart?.chart}` : null,
+    hub.status === 'ready' && hasRepo
+      ? `versions ${i.chart?.source ?? ''} ${i.chart?.repoURL} ${i.chart?.chart}`
+      : null,
     () => chartVersions(i.chart as NonNullable<Installed['chart']>)
   );
   const [version, setVersion] = React.useState<string | null>(null);
   const v = version ?? i.version;
   const def = useAsk(
-    hub.status === 'ready' && hasRepo ? `inspect ${i.chart?.repoURL} ${i.chart?.chart} ${v}` : null,
+    hub.status === 'ready' && hasRepo
+      ? `inspect ${i.chart?.source ?? ''} ${i.chart?.repoURL} ${i.chart?.chart} ${v}`
+      : null,
     () => inspectChart({ ...(i.chart as NonNullable<Installed['chart']>), version: v })
   );
   const schema = React.useMemo(() => {

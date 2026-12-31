@@ -130,11 +130,14 @@ export function useInstalled(): {
   const daemonSets = useFeed('daemonSets');
   const ingresses = useFeed('ingresses');
   const manifests = useFeed('k4allManifests');
+  const sources = useFeed('sources');
+  // Before the workloads are read, an old Helm record looks like any release.
+  const known = deployments.loaded && statefulSets.loaded && daemonSets.loaded;
   const items = React.useMemo(
     () =>
       installedApps({
         applications: applications.items,
-        releases: releases.items,
+        releases: known ? releases.items : [],
         subscriptions: subscriptions.items,
         csvs: csvs.items,
         installPlans: installPlans.items,
@@ -142,6 +145,7 @@ export function useInstalled(): {
         workloads: [...deployments.items, ...statefulSets.items, ...daemonSets.items],
         ingresses: ingresses.items,
         k4allManifests: manifests.items,
+        sources: sources.items,
       }),
     [
       applications.items,
@@ -155,12 +159,14 @@ export function useInstalled(): {
       daemonSets.items,
       ingresses.items,
       manifests.items,
+      sources.items,
+      known,
     ]
   );
   const main = [applications, releases, subscriptions, extensions];
   return {
     items,
-    loaded: main.every(f => f.loaded),
+    loaded: known && main.every(f => f.loaded),
     errors: main.filter(f => f.error && !f.absent).map(f => f.error as string),
     partial: !!releases.partial,
   };

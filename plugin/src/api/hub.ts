@@ -5,13 +5,17 @@
  */
 
 import React from 'react';
-import { ChartRef, normalRepo } from '../model/chartRef';
+import { ChartRef, isOci, normalRepo } from '../model/chartRef';
 import type { FileChange, Tree } from '../model/git';
 import { G } from '../model/types';
 import { currentCluster, kdelete, kget, kpost, kput } from './client';
 import { useAsk } from './feeds';
+import { onWrote } from './refresh';
 
 export const HUB = `/apis/${G.hub}/v1alpha1`;
+
+/** What refresh.ts tells when the hub itself was installed, updated or removed. */
+export const HUB_CHANGED = 'Hub';
 
 export type HubStatus = 'asking' | 'ready' | 'absent' | 'down' | 'forbidden';
 
@@ -35,13 +39,22 @@ export function useHub(): HubState {
     const id = window.setInterval(again, a.status === 503 ? 5000 : 20_000);
     return () => window.clearInterval(id);
   }, [waiting, a.status, again]);
+  // One that answered is not asked again by itself: another one was installed, or none is left.
+  React.useEffect(
+    () =>
+      onWrote(kind => {
+        if (kind === HUB_CHANGED) again();
+      }),
+    [again]
+  );
   return React.useMemo(() => {
-    const status: HubStatus = a.data
+    const status: HubStatus =
+      a.status === 404
+      ? 'absent'
+      : a.data
       ? 'ready'
       : a.loading && !a.error
       ? 'asking'
-      : a.status === 404
-      ? 'absent'
       : a.status === 403
       ? 'forbidden'
       : 'down';
@@ -108,14 +121,20 @@ const refBody = (r: ChartRef) => ({
 
 const versionsCache = new Map<string, { at: number; p: Promise<ChartVersion[]> }>();
 
-/** A chart's versions, newest first; kept for ten minutes, as the updates view asks for every application. */
+/**
+ * A chart's versions, newest first; kept for ten minutes, as the updates view
+ * asks for every application. A registry's have a date only from the version
+ * in use, `r.version`, upwards.
+ */
 export function chartVersions(r: ChartRef, fresh = false): Promise<ChartVersion[]> {
-  const k = `${currentCluster()}|${r.source ?? ''}|${normalRepo(r.repoURL, r.chart)}|${r.chart}`;
+  const repo = normalRepo(r.repoURL, r.chart);
+  const version = isOci(repo) ? r.version : undefined;
+  const k = [currentCluster(), r.source ?? '', repo, r.chart, version ?? ''].join('|');
   const hit = versionsCache.get(k);
   if (hit && !fresh && Date.now() - hit.at < 600_000) return hit.p;
   const p = kpost<{ versions: ChartVersion[] | null }>(`${HUB}/charts/versions`, {
     ...refBody(r),
-    version: undefined,
+    version,
   }).then(x => x.versions ?? []);
   p.catch(() => versionsCache.delete(k));
   versionsCache.set(k, { at: Date.now(), p });
