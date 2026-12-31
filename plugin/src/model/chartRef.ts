@@ -66,21 +66,41 @@ export function isPrerelease(v: string): boolean {
 
 export type Jump = 'major' | 'minor' | 'patch';
 
-/** The newest version to move to from `current` (a prerelease only from a prerelease), and how far it is. */
+/** An older line gets its fixes weeks after a newer one came out: only more than this is told. */
+const MUCH_OLDER = 30 * 86_400_000;
+
+/**
+ * The newest version to move to from `current` (a prerelease only from a
+ * prerelease), and how far it is. A higher number published long before the
+ * one in use may come from a numbering given up since: one that is known to
+ * be later goes first, and `older` is its date when there is none. Beside such
+ * a number, one without a date proves nothing: of a registry only the highest
+ * have one, and it may be of the same numbering.
+ */
 export function updateFor(
   current: string | undefined,
-  versions: string[]
-): { version: string; jump: Jump } | null {
+  versions: { version: string; created?: string }[]
+): { version: string; jump: Jump; older?: string } | null {
   if (!current || !clean(current)) return null;
   const pre = isPrerelease(current);
-  let best: string | null = null;
-  for (const v of versions) {
-    if (!clean(v) || (!pre && isPrerelease(v)) || compareVersions(v, current) <= 0) continue;
-    if (!best || compareVersions(v, best) > 0) best = v;
-  }
+  const since = Date.parse(
+    versions.find(v => clean(v.version) === clean(current) && v.created)?.created ?? ''
+  );
+  const above = versions
+    .filter(
+      v =>
+        clean(v.version) && (pre || !isPrerelease(v.version)) && compareVersions(v.version, current) > 0
+    )
+    .sort((a, b) => compareVersions(b.version, a.version));
+  // Without both dates nothing is old: a comparison with NaN is false.
+  const old = above.filter(v => Date.parse(v.created ?? '') < since - MUCH_OLDER);
+  const sure = old.length ? above.filter(v => v.created && !old.includes(v)) : above;
+  const best = (sure[0] ?? old[0])?.version;
   if (!best) return null;
+  const older = sure.length ? undefined : old[0].created;
   const d = semver.diff(clean(current) as string, clean(best) as string) ?? 'patch';
   return {
+    ...(older ? { older } : {}),
     version: best,
     jump: d.includes('major') ? 'major' : d.includes('minor') ? 'minor' : 'patch',
   };

@@ -1,5 +1,5 @@
 import type { Release } from '../api/hub';
-import { installedApps, isLeftover, mayMissArgo, World } from './installed';
+import { installedApps, isLeftover, mayMissArgo, sourceAt, World } from './installed';
 import { Obj } from './types';
 
 const release = (name: string, namespace: string) =>
@@ -165,5 +165,51 @@ describe('Helm releases Argo CD took over', () => {
     );
     expect(i.managedBy?.kind).toBe('k4all');
     expect(isLeftover(i)).toBe(false);
+  });
+});
+
+describe("the login of a chart's repository", () => {
+  const source = (name: string, url: string, more: object = {}): Obj =>
+    ({ metadata: { name }, spec: { type: 'OCIRegistry', url, ...more } } as Obj);
+  const sources = [
+    source('hub', 'https://artifacthub.io', { type: 'ArtifactHub' }),
+    source('open', 'oci://ghcr.io/shop/charts'),
+    source('shop', 'oci://ghcr.io/shop/charts/', { secretRef: { name: 'source-shop' } }),
+  ];
+  const app = (annotations: object = {}): Obj =>
+    ({
+      apiVersion: 'argoproj.io/v1alpha1',
+      kind: 'Application',
+      metadata: { name: 'web', namespace: 'argocd', annotations },
+      spec: { source: { repoURL: 'ghcr.io/shop/charts', chart: 'web', targetRevision: '1.0.0' } },
+    } as Obj);
+  const chart = (a: Obj) => installedApps(world({ applications: [a], sources }))[0].chart;
+
+  it('is found by the address, for an Application Galleria did not write', () => {
+    expect(chart(app())?.source).toBe('shop');
+  });
+
+  it('is the one the Application names, when it names one', () => {
+    expect(chart(app({ 'galleria.magesgate.com/source': 'open' }))?.source).toBe('open');
+  });
+
+  it('goes to that address only', () => {
+    for (const u of ['oci://ghcr.io/shop', 'oci://ghcr.io/shop/charts-evil', 'https://artifacthub.io'])
+      expect(sourceAt(u, sources), u).toBeUndefined();
+    expect(sourceAt('', [source('empty', '')])).toBeUndefined();
+  });
+
+  it('is not of a Source that is turned off', () => {
+    const off = source('off', 'oci://ghcr.io/shop/charts', {
+      disabled: true,
+      secretRef: { name: 'source-off' },
+    });
+    expect(sourceAt('oci://ghcr.io/shop/charts', [off])).toBeUndefined();
+    expect(sourceAt('oci://ghcr.io/shop/charts', [off, ...sources])).toBe('shop');
+  });
+
+  it('is found for a Helm release too', () => {
+    const r = { ...release('web', 'shop'), repo: 'oci://ghcr.io/shop/charts' };
+    expect(installedApps(world({ releases: [r], sources }))[0].chart?.source).toBe('shop');
   });
 });

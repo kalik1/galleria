@@ -11,9 +11,11 @@ import { pathOf } from './apply';
 import { errorText, kdelete, kget, kreq } from './client';
 import { forgetDiscovery } from './discovery';
 import { refetch } from './feeds';
+import { HUB as HUB_API, HUB_CHANGED } from './hub';
+import { wrote } from './refresh';
 
 export const OLM_VERSION = 'v0.46.0';
-export const HUB_VERSION = '0.1.3-rc.1';
+export const HUB_VERSION = '0.1.3';
 
 async function unzip(b64: string): Promise<string> {
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
@@ -110,5 +112,22 @@ export async function waitServed(group: string, version: string, ms: number): Pr
   return false;
 }
 
-export const waitHub = () => waitServed(G.hub, 'v1alpha1', 180_000);
+/** Waits until the hub answers; at an update until the new one does, as the old one answers till it stops. */
+export async function waitHub(objects: Obj[]): Promise<boolean> {
+  const end = Date.now() + 180_000;
+  let ok = await waitServed(G.hub, 'v1alpha1', 180_000);
+  const image = objects.find(o => o.kind === 'Deployment')?.spec?.template?.spec?.containers?.[0]
+    ?.image;
+  // An image of one's own may call itself anything: only ours is waited for by its version.
+  if (ok && String(image).endsWith(`:${HUB_VERSION}`))
+    for (ok = false; !ok && Date.now() < end; ok || (await sleep(2500)))
+      try {
+        ok = (await kget<{ hub: string }>(`${HUB_API}/catalogs`)).hub === HUB_VERSION;
+      } catch (e: any) {
+        ok = e?.status === 403;
+      }
+  wrote(HUB_CHANGED);
+  refetch('releases');
+  return ok;
+}
 export const waitOlm = () => waitServed(G.packages, 'v1', 300_000);

@@ -6,6 +6,7 @@ package charts
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"golang.org/x/sync/singleflight"
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
@@ -275,7 +277,66 @@ func (c *Client) registryClient(r Ref, a access) (*registry.Client, error) {
 	return registry.NewClient(opts...)
 }
 
-// Versions lists a chart's versions, newest first.
+// maxDated is how many versions above the one in use get their date: each is
+// two small requests to the registry.
+const maxDated = 5
+
+// date says when the version in use and the highest ones above it were
+// published. A registry lists tags without dates, and the highest number can
+// be an old one, from a numbering given up since. What cannot be read stays
+// without a date.
+func date(rc *registry.Client, repository, inUse string, vs []Version) {
+	at, err := semver.NewVersion(inUse)
+	if err != nil {
+		return
+	}
+	var above, same []*Version
+	for i := range vs {
+		v, err := semver.NewVersion(vs[i].Version)
+		switch {
+		case err != nil:
+		case v.Equal(at):
+			same = append(same, &vs[i])
+		case v.GreaterThan(at) && len(above) < maxDated && (v.Prerelease() == "" || at.Prerelease() != ""):
+			above = append(above, &vs[i])
+		}
+	}
+	if len(above) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, v := range append(above, same...) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v.Created = published(rc, repository, v.Version)
+		}()
+	}
+	wg.Wait()
+}
+
+// published reads a chart's date from its manifest, without the chart.
+func published(rc *registry.Client, repository, version string) string {
+	res, err := rc.Pull(repository+":"+strings.ReplaceAll(version, "+", "_"),
+		registry.PullOptWithChart(false), registry.PullOptWithProv(true), registry.PullOptIgnoreMissingProv(true))
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Annotations map[string]string `json:"annotations"`
+	}
+	if err := json.Unmarshal(res.Manifest.Data, &m); err != nil {
+		return ""
+	}
+	t, err := time.Parse(time.RFC3339, m.Annotations["org.opencontainers.image.created"])
+	if err != nil {
+		return ""
+	}
+	return stamp(t)
+}
+
+// Versions lists a chart's versions, newest first. For a registry, r.Version
+// is the one in use: it and those above it get their dates.
 func (c *Client) Versions(ctx context.Context, r Ref) ([]Version, error) {
 	if IsOCI(r.RepoURL) {
 		a, err := c.access(ctx, r.Source, r.RepoURL)
@@ -294,6 +355,7 @@ func (c *Client) Versions(ctx context.Context, r Ref) ([]Version, error) {
 		for _, t := range tags {
 			out = append(out, Version{Version: t})
 		}
+		date(rc, ociRef(r), r.Version, out)
 		return out, nil
 	}
 	idx, err := c.Index(ctx, r.Source, r.RepoURL, false)

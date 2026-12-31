@@ -338,18 +338,22 @@ export function feedNow<T = Obj>(id: FeedId): Feed<T> {
   return (slots.get(keyOf(currentCluster(), id))?.feed ?? EMPTY) as Feed<T>;
 }
 
-/** When the lists in use last answered, and what went wrong. */
-export function useLive(): { at: number; error: string | null } {
+/** When the lists in use last answered, and what went wrong; `hub`: only the hub's do not answer. */
+export function useLive(): { at: number; error: string | null; hub: boolean } {
   React.useSyncExternalStore(subscribe, () => version);
   const cluster = currentCluster();
   let at = 0;
   let error: string | null = null;
+  let hub = true;
   for (const [k, s] of slots) {
     if (!k.startsWith(`${cluster}\n`) || !s.users || !s.feed.loaded) continue;
     at = Math.max(at, s.feed.at);
-    if (s.feed.error && !s.feed.forbidden) error = s.feed.error;
+    if (s.feed.error && !s.feed.forbidden) {
+      error = s.feed.error;
+      hub = hub && (FEEDS[k.split('\n')[1] as FeedId] as Def).group === G.hub;
+    }
   }
-  return { at, error };
+  return { at, error, hub: !!error && hub };
 }
 
 /** One answer of the API for a screen, with its state; asked again when `key` changes. */
