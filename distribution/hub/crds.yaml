@@ -88,6 +88,14 @@ spec:
                   default: ""
                   maxLength: 500
                   description: The directory this cluster owns in the repository, such as clusters/home. Galleria writes nowhere else.
+                appsPath:
+                  type: string
+                  default: apps
+                  maxLength: 250
+                  pattern: '^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$'
+                  x-kubernetes-validations:
+                    - {rule: "!self.matches('^(values|resources|operators)(/|$)')", message: "values, resources and operators hold other files: choose another folder"}
+                  description: The directory of the Argo CD Applications, inside path. A dot is path itself.
                 provider: {type: string, enum: [GitHub, GitLab, Gitea, Generic], default: Generic}
                 apiURL: {type: string, description: "The forge's API, when it is not where its provider puts it."}
                 mode:

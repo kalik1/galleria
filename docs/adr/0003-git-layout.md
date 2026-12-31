@@ -27,3 +27,19 @@ is a small diff.
 - Deleting a file removes the application (the root prunes); deleting a
   plain object's file does not delete the object unless pruning is turned
   on for that application.
+
+## Changed on 2026-12-31: the folder of the applications is chosen
+
+`apps/` is only the default. Repositories older than Galleria keep their
+Applications elsewhere, often in one folder with nothing else, and a second
+place for the same thing would split them. `spec.appsPath` of a target names
+the folder; values, resources and operators keep theirs, because a root that
+reads folders below would apply a values file as a manifest.
+
+- The folder is fixed once Galleria wrote something in it: the root prunes,
+  so a move would delete applications.
+- With `.`, Galleria's root has two sources. In Argo CD's patterns `*`
+  crosses folders, so one source could not read the top of a folder without
+  applying every manifest below it.
+- What a target holds is what its root reads, not what lies in the chosen
+  folder: that only says where Galleria writes.

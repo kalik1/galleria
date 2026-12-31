@@ -20,7 +20,9 @@ import { nameProblem } from '../../model/chartRef';
 import { cleanForDiff, likeOrder } from '../../model/diff';
 import { count } from '../../model/format';
 import {
+  appFile,
   applicationFiles,
+  appsDir,
   branchOf,
   cleanForGit,
   compare,
@@ -35,9 +37,11 @@ import {
   pathOfTarget,
   resourceFiles,
   rootApplication,
+  rootGap,
   SAVED_KINDS,
   toYaml,
   Tree,
+  unreadOf,
   valuesFile,
 } from '../../model/git';
 import { installedKey } from '../../model/installed';
@@ -81,7 +85,7 @@ export function TargetPage({ target }: { target: GitTarget }) {
   const apps = inst.items.filter(i => i.engine === 'argo').map(i => i.obj as Obj);
   const root = findRoot(target, apps);
   // A commit of ours or Argo CD reading a newer one: the files changed.
-  const rev = root?.status?.sync?.revision ?? '';
+  const rev = root?.status?.sync?.revision ?? root?.status?.sync?.revisions?.join() ?? '';
   const first = React.useRef(rev);
   const { again } = tree;
   React.useEffect(() => {
@@ -91,11 +95,21 @@ export function TargetPage({ target }: { target: GitTarget }) {
     }
   }, [rev, again]);
   const entries = React.useMemo(
-    () => (tree.data ? entriesOf(target, tree.data.files) : []),
-    [tree.data, target]
+    () => (tree.data ? entriesOf(target, tree.data.files, root) : []),
+    [tree.data, target, root]
   );
-  const rows = compare(target, entries, apps, subs.items);
-  const off = rows.filter(r => r.drift !== 'same');
+  const rows = compare(
+    target,
+    entries,
+    apps,
+    subs.items,
+    root,
+    tree.data?.files,
+    tree.data?.skipped
+  );
+  const unread = unreadOf(root, target, tree.data?.skipped);
+  const gap = root && tree.data && rootGap(root, target, tree.data.files);
+  const off = rows.filter(r => r.drift !== 'same' && r.drift !== 'made');
   const loose = unsaved(inst.items);
   const tabs = [
     { id: 'apps', label: 'Applications', count: rows.length },
@@ -283,6 +297,18 @@ export function TargetPage({ target }: { target: GitTarget }) {
           {tree.data.pullsError}
         </Notice>
       )}
+      {gap && (
+        <Notice tone="warn" title={gap.title}>
+          {gap.text}
+        </Notice>
+      )}
+      {unread.length > 0 && (
+        <Notice tone="warn" title={`${count(unread.length, 'file')} of it could not be read here`}>
+          {unread.slice(0, 5).join(', ')}
+          {unread.length > 5 ? ` and ${unread.length - 5} more` : ''}: too large, a link, or beyond
+          what is read at once. Argo CD applies them, and what they hold is not listed below.
+        </Notice>
+      )}
       <PageTabs tabs={tabs} label={`About ${name}`} />
       {tab === 'apps' &&
         (!tree.data && !tree.error ? (
@@ -347,6 +373,7 @@ const DRIFT: Record<Comparison['drift'], { tone: 'ok' | 'warn' | 'err' | 'idle';
   onlyGit: { tone: 'warn', word: 'Only in Git' },
   onlyCluster: { tone: 'warn', word: 'Only in the cluster' },
   broken: { tone: 'err', word: 'The file is not valid' },
+  made: { tone: 'ok', word: 'Made from Git' },
 };
 
 function Apps({
@@ -386,10 +413,17 @@ function Apps({
     );
   return (
     <Panel dense>
+      {rows.some(r => r.entry?.ownLayout) && (
+        <Notice tone="idle">
+          Applications in files Galleria did not write are shown here, and changed in Git. New ones
+          are written to {appsDir(target) || 'the top of the repository'}: choose another folder
+          under Connection.
+        </Notice>
+      )}
       <DataTable
         label="Applications in Git"
         rows={rows}
-        rowKey={r => `${r.kind}/${r.name}`}
+        rowKey={r => `${r.kind}/${r.name}/${r.entry?.file.path ?? ''}`}
         columns={[
           {
             id: 'n',
@@ -459,7 +493,17 @@ function Apps({
             align: 'right',
             cell: r => (
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                {(r.drift === 'differs' || r.drift === 'onlyCluster') && (
+                {r.entry?.ownLayout && r.drift !== 'broken' && (
+                  <LinkAction
+                    variant="text"
+                    to={`${gitHref(target.metadata.name, 'files')}&file=${encodeURIComponent(
+                      r.entry.file.path
+                    )}`}
+                  >
+                    See the file
+                  </LinkAction>
+                )}
+                {!r.entry?.ownLayout && (r.drift === 'differs' || r.drift === 'onlyCluster') && (
                   <Action
                     variant="text"
                     onClick={() =>
@@ -487,7 +531,7 @@ function Apps({
                     Open the file
                   </LinkAction>
                 )}
-                {r.entry && !r.live && (
+                {r.entry && !r.entry.ownLayout && !r.live && (
                   <Action
                     variant="text"
                     onClick={async () => {
@@ -517,7 +561,7 @@ function Apps({
                     Delete the file
                   </Action>
                 )}
-                {r.live && r.entry && (
+                {r.live && r.entry && !r.entry.ownLayout && (
                   <Action
                     variant="text"
                     onClick={async () => {
@@ -584,8 +628,7 @@ function CompareDialog({
           };
         }
         const app = {
-          path:
-            c.entry?.file.path ?? `${pathOfTarget(target)}/apps/${c.name}.yaml`.replace(/^\//, ''),
+          path: c.entry?.file.path ?? appFile(target, c.name),
           content: toYaml(cleanForGit(live)),
         };
         // Its values stay the file they are; an application nobody wrote yet brings its own.
@@ -992,7 +1035,7 @@ function Files({ target, tree, reread }: { target: GitTarget; tree: Tree; reread
         )}
         {!!tree.skipped?.length && (
           <Box sx={{ mt: 1, fontSize: t.type.small, color: t.muted }}>
-            Not shown, too large or not text: {tree.skipped.join(', ')}
+            Not shown, too large, too many, a link or not text: {tree.skipped.join(', ')}
           </Box>
         )}
       </Panel>

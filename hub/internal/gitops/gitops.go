@@ -22,6 +22,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
@@ -43,8 +44,11 @@ const (
 )
 
 const (
-	maxFile  = 1 << 20
+	maxFile = 1 << 20
+	// maxFiles is what one commit changes at most.
 	maxFiles = 500
+	// maxTree is how many files one read of a target returns at most.
+	maxTree = 5000
 	// maxRead is what one read of a target returns at most: the rest is listed as skipped.
 	maxRead = 32 << 20
 	depth   = 50
@@ -87,7 +91,8 @@ type Tree struct {
 	Empty  bool      `json:"empty,omitempty"`
 	Files  []File    `json:"files"`
 	Log    []LogItem `json:"log,omitempty"`
-	// Skipped are the files left out: too large, or not text.
+	// Skipped are the files left out: too large, too many, not text, or a
+	// link, whose content is only the name of another file.
 	Skipped []string `json:"skipped,omitempty"`
 	// Pulls are the open pull requests for the branch, when the forge tells.
 	Pulls      []Pull `json:"pulls,omitempty"`
@@ -302,7 +307,7 @@ func (s *Service) Read(ctx context.Context, name string) (*Tree, error) {
 		if prefix != "" && !strings.HasPrefix(f.Name, prefix+"/") {
 			return nil
 		}
-		if len(out.Files) >= maxFiles || f.Size > maxFile || total+f.Size > maxRead {
+		if f.Mode == filemode.Symlink || len(out.Files) >= maxTree || f.Size > maxFile || total+f.Size > maxRead {
 			out.Skipped = append(out.Skipped, f.Name)
 			return nil
 		}

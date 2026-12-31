@@ -3,6 +3,7 @@ package gitops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -134,6 +135,35 @@ func TestReadAndCommit(t *testing.T) {
 	_, err = s.Commit(ctx, "lab", "bob", CommitRequest{Message: "stale", Changes: []Change{{Path: "clusters/lab/apps/blog.yaml", Content: p("x"), Base: p("old"), Check: true}}})
 	if !errors.Is(err, ErrConflict) {
 		t.Errorf("stale = %v", err)
+	}
+}
+
+// A repository older than Galleria: many files, and links between them.
+func TestReadLargeWithLinks(t *testing.T) {
+	u, bare := server(t, true)
+	w := filepath.Join(t.TempDir(), "w")
+	sh(t, filepath.Dir(w), "git", "clone", "-q", bare, w)
+	dir := filepath.Join(w, "clusters/lab/values")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 600 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%03d.yaml", i)), []byte("a: 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("000.yaml", filepath.Join(dir, "link.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, w, "git", "add", ".")
+	sh(t, w, "git", "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "many")
+	sh(t, w, "git", "push", "-q", "origin", "main")
+	tree, err := service(t, map[string]any{"url": u, "path": "clusters/lab"}, "s3cret").Read(context.Background(), "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.Files) != 601 || len(tree.Skipped) != 1 || tree.Skipped[0] != "clusters/lab/values/link.yaml" {
+		t.Errorf("%d files, skipped %v", len(tree.Files), tree.Skipped)
 	}
 }
 

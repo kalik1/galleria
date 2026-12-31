@@ -24,7 +24,9 @@ import {
   findRoot,
   GitFile,
   GitTarget,
+  operatorFile,
   rootApplication,
+  rootGap,
   secretsOf,
   Tree,
 } from '../model/git';
@@ -135,10 +137,22 @@ function CommitDialog({
     [changes]
   );
   const [known, setKnown] = React.useState(false);
+  const operators = operatorFile(o.target, '').replace(/[^/]*$/, '');
+  const gap =
+    root && tree
+      ? rootGap(
+          root,
+          o.target,
+          tree.files,
+          changes.some(c => c.content !== null && c.path.startsWith(operators))
+            ? operatorFile(o.target, 'x')
+            : undefined
+        )
+      : null;
 
   // What runs after a commit to the branch: deploy, then the flow's own step.
   // Nothing deploys a commit without a root, so the step waits for one.
-  const deploys = !!root || (needsRoot && deploy);
+  const deploys = (!!root && !gap?.unread) || (needsRoot && deploy);
   const followUp = async () => {
     if (o.argo && root) await refreshApplication(root).catch(() => undefined);
     else if (o.argo && deploy)
@@ -249,6 +263,11 @@ function CommitDialog({
         ) : (
           <>
             {o.warning && <Notice tone="warn">{o.warning}</Notice>}
+            {gap && !o.removal && (
+              <Notice tone="warn" title={gap.title}>
+                {gap.text}
+              </Notice>
+            )}
             {moved && (
               <Notice tone="warn" title="Someone committed meanwhile">
                 This is the same change on the files as they are now: look at it again.

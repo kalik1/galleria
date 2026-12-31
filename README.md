@@ -63,7 +63,25 @@ operators/<name>.yaml     a Subscription, its OperatorGroup and namespace
 resources/<name>/*.yaml   plain objects saved from a namespace
 ```
 
-One Application, `galleria-<target>`, deploys `apps/` and `operators/`.
+The Applications can have another folder: "Folder of its applications" of
+the connection (`spec.appsPath` of the GitTarget), such as
+`argo/applications`, or `.` for the target's folder itself. It is chosen
+before Galleria writes the first one: moving them later would make the root
+delete what it no longer finds.
+
+One Application, `galleria-<target>`, deploys the files of that folder and
+of `operators/`, not those of folders below them: these may have an
+Application of their own.
+A repository with its own app of apps for the target's folder keeps it:
+Galleria makes no second one, and says when that one does not read the
+folder, or would apply the values files as manifests.
+
+A target lists every Application and Subscription its root applies, in
+whatever file, by the rules of Argo CD's directory source (`recurse`,
+`include`, `exclude`), and compares it with the cluster. Those in files
+Galleria did not write are changed in Git, not here. What Helm, Kustomize
+or a plugin makes is listed from the cluster only.
+
 Git keeps what is installed and how, not its data: back volumes up with
 [Velero](https://velero.io) (Cellar). To make a cluster again, connect the
 same repository, press "Deploy everything in it", then restore the volumes

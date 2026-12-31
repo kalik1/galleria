@@ -18,11 +18,13 @@ import {
   FINALIZER,
   gitSources,
   newApplication,
+  sourcesOf,
   SyncPolicy,
   withPolicy,
 } from './argo';
 import { ChartRef } from './chartRef';
 import { cleanForDiff, likeOrder } from './diff';
+import { trackedBy } from './installed';
 import { parseManifest } from './manifest';
 import { deepEqual } from './patch';
 import { ANN, G, Obj } from './types';
@@ -33,6 +35,8 @@ export interface GitTarget extends Obj {
     url: string;
     branch?: string;
     path?: string;
+    /** Where the Applications are inside the path: `apps` without it, `.` for the path itself. */
+    appsPath?: string;
     provider?: 'GitHub' | 'GitLab' | 'Gitea' | 'Generic';
     apiURL?: string;
     mode?: 'Direct' | 'PullRequest';
@@ -71,8 +75,30 @@ export const pathOfTarget = (t: GitTarget) => (t.spec.path ?? '').replace(/^\/+|
 
 const join = (...p: string[]) => p.filter(Boolean).join('/');
 
-export const appFile = (t: GitTarget, name: string) =>
-  join(pathOfTarget(t), 'apps', `${name}.yaml`);
+const APPS = 'apps';
+/** Folders of the target that hold other things than Applications. */
+const RESERVED = ['values', 'resources', 'operators'];
+
+/** The Applications' folder inside the target's: '' is the target's own. */
+export function appsPathOf(t: GitTarget): string {
+  const p = (t.spec.appsPath ?? '').trim().replace(/^(\.?\/)+|\/+$/g, '');
+  return p === '.' ? '' : p || APPS;
+}
+
+/** The same, from the root of the repository. */
+export const appsDir = (t: GitTarget) => join(pathOfTarget(t), appsPathOf(t));
+
+/** As the CRD has it: the name goes into a pattern of Argo CD, so no character of one. */
+export function appsPathProblem(p: string | undefined): string | null {
+  if (!p || p === '.') return null;
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(p))
+    return 'A folder inside the one above, such as apps, or . for that folder itself.';
+  return RESERVED.includes(p.split('/')[0])
+    ? `Galleria keeps other files in ${p.split('/')[0]}: choose another folder.`
+    : null;
+}
+
+export const appFile = (t: GitTarget, name: string) => join(appsDir(t), `${name}.yaml`);
 export const valuesFile = (t: GitTarget, name: string) =>
   join(pathOfTarget(t), 'values', name, 'values.yaml');
 export const operatorFile = (t: GitTarget, name: string) =>
@@ -98,12 +124,34 @@ export const sameRepo = (a: string, b: string) => normalUrl(a) === normalUrl(b);
 
 export const rootName = (t: GitTarget) => `galleria-${t.metadata.name}`;
 
-/** The Application that deploys everything under the target's path. */
+/**
+ * The Application that deploys what lies in the target's folders. In the
+ * patterns of Argo CD * crosses folders, so what lies deeper is left out by
+ * name: a folder below may have a root of its own, and two would take the
+ * same applications from each other, each with prune. When the Applications
+ * lie in the target's own folder, a source that does not go deeper reads them.
+ */
 export function rootApplication(
   t: GitTarget,
   argoNamespace: string,
   policy: SyncPolicy = DEFAULT_POLICY
 ): Obj {
+  const from = {
+    repoURL: t.spec.url,
+    targetRevision: branchOf(t),
+    path: pathOfTarget(t) || '.',
+  };
+  const apps = appsPathOf(t);
+  const only = (...dirs: string[]) => {
+    const each = (end: string) => {
+      const all = dirs.map(d => d + end);
+      return all.length > 1 ? `{${all.join()}}` : all[0];
+    };
+    return {
+      ...from,
+      directory: { recurse: true, include: each('/*.yaml'), exclude: each('/*/*') },
+    };
+  };
   return withPolicy(
     {
       apiVersion: `${G.argo}/v1alpha1`,
@@ -120,12 +168,11 @@ export function rootApplication(
       spec: {
         project: 'default',
         destination: { server: 'https://kubernetes.default.svc', namespace: argoNamespace },
-        source: {
-          repoURL: t.spec.url,
-          targetRevision: branchOf(t),
-          path: pathOfTarget(t) || '.',
-          directory: { recurse: true, include: '{apps/*.yaml,operators/*.yaml}' },
-        },
+        ...(apps
+          ? { source: only(apps, 'operators') }
+          : {
+              sources: [{ ...from, directory: { include: '*.yaml' } }, only('operators')],
+            }),
         syncPolicy: {},
       },
     },
@@ -134,23 +181,185 @@ export function rootApplication(
   );
 }
 
-/** The root Application of a target, if the cluster has one (made here or by hand). */
+/**
+ * The root Application of a target, if the cluster has one (made here or by
+ * hand): the one that has the applications' folder, or reads it in another
+ * way, before one on the target's folder, which may read other files. One
+ * that follows another branch comes last, but counts: a second root would
+ * deploy the same applications.
+ */
 export function findRoot(t: GitTarget, apps: Obj[]): Obj | null {
-  return (
-    apps.find(
-      a =>
-        a.metadata.name === rootName(t) && gitSources(a).some(s => sameRepo(s.repoURL, t.spec.url))
-    ) ??
+  const made = apps.find(
+    a => a.metadata.name === rootName(t) && gitSources(a).some(s => sameRepo(s.repoURL, t.spec.url))
+  );
+  if (made) return made;
+  const on = (dir: string, ok: (revision: string) => boolean) =>
     apps.find(a =>
       gitSources(a).some(
         s =>
           !s.ref &&
           sameRepo(s.repoURL, t.spec.url) &&
-          (s.path ?? '.').replace(/^\.?\/?|\/+$/g, '') === pathOfTarget(t)
+          folder(s.path) === dir &&
+          ok((s.revision || 'HEAD').replace(/^refs\/heads\//, ''))
       )
-    ) ??
+    );
+  const reads = (a: Obj) => readsFile(a, t, appFile(t, 'x')) === true;
+  const [own, above] = [appsDir(t), pathOfTarget(t)];
+  const [branch, head] = [(r: string) => r === branchOf(t), (r: string) => r === 'HEAD'];
+  return (
+    on(own, branch) ??
+    on(own, head) ??
+    apps.find(a => followed(a, t) === null && reads(a)) ??
+    on(above, branch) ??
+    on(above, head) ??
+    on(own, () => true) ??
+    on(above, () => true) ??
+    apps.find(reads) ??
     null
   );
+}
+
+/** What a root follows instead of the target's branch; null when it is that one, or the server's default. */
+function followed(root: Obj, t: GitTarget): string | null {
+  const all = gitSources(root)
+    .filter(s => !s.ref && sameRepo(s.repoURL, t.spec.url))
+    .map(s => (s.revision || 'HEAD').replace(/^refs\/heads\//, ''));
+  return !all.length || all.some(r => r === 'HEAD' || r === branchOf(t)) ? null : all[0];
+}
+
+const folder = (p?: string) => (p ?? '').replace(/^(\.?\/)+|\/+$/g, '').replace(/^\.$/, '');
+
+/** A pattern of Argo CD's directory source, whose * crosses folders; null when it is not one. */
+function pattern(glob: string): RegExp | null {
+  let out = '';
+  let depth = 0;
+  const plain = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '\\') out += plain(glob[++i] ?? '');
+    else if (c === '*') {
+      while (glob[i + 1] === '*') i++;
+      out += '.*';
+    } else if (c === '?') out += '.';
+    else if (c === '[') {
+      const end = glob.indexOf(']', i + 2);
+      if (end < 0) return null;
+      out += `[${glob
+        .slice(i + 1, end)
+        .replace(/\\/g, '\\\\')
+        .replace(/^!/, '^')}]`;
+      i = end;
+    } else if (c === '{') {
+      depth++;
+      out += '(?:';
+    } else if (c === '}' && depth) {
+      depth--;
+      out += ')';
+    } else if (c === ',' && depth) out += '|';
+    else out += plain(c);
+  }
+  try {
+    return new RegExp(`^${out}$`, 's');
+  } catch {
+    return null;
+  }
+}
+
+const paths = new WeakMap<GitFile[], Set<string>>();
+/** The paths of a tree: asked for each of its files, so they are gathered once. */
+function pathsOf(files: GitFile[]) {
+  let s = paths.get(files);
+  if (!s) paths.set(files, (s = new Set(files.map(f => f.path))));
+  return s;
+}
+
+/**
+ * Whether a root Application applies a file of the repository, by the rules
+ * of a directory source; null when Helm, Kustomize or a plugin makes its
+ * objects, which no file tells. The files show the first two when the
+ * Application itself does not say.
+ */
+export function readsFile(
+  root: Obj,
+  t: GitTarget,
+  path: string,
+  files: GitFile[] = []
+): boolean | null {
+  let unknown = false;
+  for (const s of sourcesOf(root)) {
+    if (s.chart || s.ref || !sameRepo(s.repoURL ?? '', t.spec.url)) continue;
+    const base = folder(s.path);
+    if (base && !path.startsWith(`${base}/`)) continue;
+    if (
+      s.helm ||
+      s.kustomize ||
+      s.plugin ||
+      (!s.directory &&
+        ['Chart.yaml', 'kustomization.yaml', 'kustomization.yml', 'Kustomization'].some(x =>
+          pathsOf(files).has(join(base, x))
+        ))
+    ) {
+      unknown = true;
+      continue;
+    }
+    const rel = base ? path.slice(base.length + 1) : path;
+    const d = s.directory ?? {};
+    if (!/\.(ya?ml|json|jsonnet)$/.test(rel) || (rel.includes('/') && !d.recurse)) continue;
+    const [no, yes] = [d.exclude, d.include].map(g => (g ? pattern(g) : undefined));
+    if (no === null || yes === null) unknown = true;
+    else if (!no?.test(rel) && (!yes || yes.test(rel))) return true;
+  }
+  return unknown ? null : false;
+}
+
+/**
+ * What a root Application leaves out, or takes too much of, of the files
+ * Galleria writes; null when nothing. `at` is a file it should apply.
+ */
+export function rootGap(
+  root: Obj,
+  t: GitTarget,
+  files: GitFile[] = [],
+  at = appFile(t, 'x')
+): { title: string; text: string; unread: boolean } | null {
+  const name = root.metadata.name;
+  const other = followed(root, t);
+  if (other)
+    return {
+      unread: true,
+      title: `${name} does not deploy the branch ${branchOf(t)}`,
+      text: `The Argo CD application ${name} follows ${other} of this repository: what is written to ${branchOf(
+        t
+      )} counts only when it gets there.`,
+    };
+  const dir = at.slice(0, Math.max(0, at.lastIndexOf('/'))) || 'the repository';
+  const reads = readsFile(root, t, at, files);
+  if (reads === false)
+    return {
+      unread: true,
+      title: `${name} does not deploy what is written to ${dir}`,
+      text: `The Argo CD application ${name} reads this repository, but not that folder. ${
+        at === operatorFile(t, 'x')
+          ? 'Let it read the folder.'
+          : 'Let it read the folder, or choose for the applications a folder it reads, under Connection.'
+      }`,
+    };
+  if (reads === null)
+    return {
+      unread: true,
+      title: `${name} may not deploy what is written to ${dir}`,
+      text: `Helm, Kustomize or a plugin makes what the Argo CD application ${name} deploys: a new file counts only when their files name it.`,
+    };
+  if (
+    readsFile(root, t, valuesFile(t, 'x'), files) ||
+    readsFile(root, t, `${resourcesDir(t, 'x')}/x.yaml`, files)
+  )
+    return {
+      unread: false,
+      title: `${name} would apply Galleria's other files too`,
+      text: `The Argo CD application ${name} reads the folders values and resources as if they held its own manifests. Leave them out: set spec.source.directory.exclude to {values/**,resources/**}, or to those folders as seen from its path.`,
+    };
+  return null;
 }
 
 /** The files of an application: its Application and, beside it, its values. */
@@ -429,45 +638,122 @@ export interface GitEntry {
   valuesFile?: GitFile;
   /** The file does not parse. */
   broken?: boolean;
+  /** Not where Galleria writes: people keep it in a layout of their own, and change it in Git. */
+  ownLayout?: boolean;
 }
 
-/** The applications and operators a target's files define. */
-export function entriesOf(t: GitTarget, files: GitFile[]): GitEntry[] {
+const parsed = new WeakMap<GitFile, ReturnType<typeof parseManifest>>();
+/** A file's objects. The files of a tree do not change: each is parsed once. */
+function objectsOf(f: GitFile) {
+  let p = parsed.get(f);
+  if (!p) parsed.set(f, (p = parseManifest(f.content)));
+  return p;
+}
+
+const isApplication = (o: Obj) =>
+  o.kind === 'Application' && !!o.apiVersion?.startsWith(`${G.argo}/`);
+const isSubscription = (o: Obj) =>
+  o.kind === 'Subscription' && !!o.apiVersion?.startsWith('operators.coreos.com/');
+
+/**
+ * Does the root of a target deploy this object (an app of apps)? Argo CD
+ * marks it, or else the root lists it: one that tracks by a label charts set
+ * too, as Argo CD 2 does by default, leaves no other sign.
+ */
+export function deployedBy(root: Obj | null, o: Obj): boolean {
+  if (!root || o === root) return false;
+  const by = trackedBy(o);
+  if (by) return by === root.metadata.name;
+  return !!root.status?.resources?.some(
+    (r: any) =>
+      r.kind === o.kind &&
+      r.name === o.metadata.name &&
+      (r.namespace ?? '') === (o.metadata.namespace ?? '') &&
+      (r.group ?? '') === (o.apiVersion?.includes('/') ? o.apiVersion.split('/')[0] : '')
+  );
+}
+
+/**
+ * The applications and operators a target's files define: those in the
+ * folders Galleria writes, and those in any other file of the target that
+ * its root applies. Only what is where Galleria writes it can be changed
+ * here: the rest is the layout of its people.
+ */
+export function entriesOf(t: GitTarget, files: GitFile[], root: Obj | null = null): GitEntry[] {
   const base = pathOfTarget(t);
+  const apps = appsDir(t);
   const out: GitEntry[] = [];
   for (const f of files) {
-    const rel = base
-      ? f.path.startsWith(`${base}/`)
-        ? f.path.slice(base.length + 1)
-        : null
-      : f.path;
-    const m = rel && /^(apps|operators)\/([^/]+)\.ya?ml$/.exec(rel);
-    if (!m) continue;
-    const { objects, broken } = parseManifest(f.content);
-    if (m[1] === 'apps') {
-      const app = objects.find(o => o.kind === 'Application');
-      const name = app?.metadata?.name ?? m[2];
+    if ((base && !f.path.startsWith(`${base}/`)) || !/\.ya?ml$/.test(f.path)) continue;
+    // Argo CD leaves such a file out, wherever the words are.
+    if (f.content.includes('+argocd:skip-file-rendering')) continue;
+    const at = f.path.lastIndexOf('/');
+    const dir = at < 0 ? '' : f.path.slice(0, at);
+    const file = f.path.slice(at + 1).replace(/\.ya?ml$/, '');
+    if (dir === join(base, 'operators') && !objectsOf(f).objects.some(isApplication)) {
+      const { objects, broken } = objectsOf(f);
+      out.push({
+        kind: 'operator',
+        name: objects.find(o => o.kind === 'Subscription')?.metadata?.name ?? file,
+        file: f,
+        objects,
+        broken: !!broken || !objects.length,
+      });
+      continue;
+    }
+    if (dir !== apps && !(root && readsFile(root, t, f.path, files))) continue;
+    const { objects, broken } = objectsOf(f);
+    const own = objects.filter(isApplication);
+    // Its own folder holds nothing else; one that was chosen may.
+    const usual = appsPathOf(t) === APPS;
+    if (
+      !own.length &&
+      dir === apps &&
+      (usual || (broken && /^kind: *Application\b/m.test(f.content)))
+    )
+      out.push({
+        kind: 'application',
+        name: file,
+        file: f,
+        objects,
+        broken: true,
+        ownLayout: !usual,
+      });
+    for (const o of own) {
+      const name = o.metadata.name;
+      // The root may be kept beside what it deploys: it is not one of them.
+      if (root && name === root.metadata.name) continue;
       out.push({
         kind: 'application',
         name,
         file: f,
-        objects,
+        objects: own.length > 1 ? [o] : objects,
         valuesFile: files.find(x => x.path === valuesFile(t, name)),
-        broken: !!broken || !app,
+        broken: !!broken,
+        ownLayout:
+          own.length > 1 ||
+          f.path !== appFile(t, name) ||
+          (!usual && o.metadata.annotations?.[ANN.target] !== t.metadata.name),
       });
-    } else
+    }
+    for (const o of objects.filter(isSubscription))
       out.push({
         kind: 'operator',
-        name: objects.find(o => o.kind === 'Subscription')?.metadata?.name ?? m[2],
+        name: o.metadata.name,
         file: f,
-        objects,
-        broken: !!broken || !objects.length,
+        objects: [o],
+        broken: !!broken,
+        ownLayout: true,
       });
   }
   return out;
 }
 
-export type Drift = 'same' | 'differs' | 'onlyGit' | 'onlyCluster' | 'broken';
+/**
+ * `made`: the root deploys it, and no file that was read holds it as it is:
+ * Helm, Kustomize or a plugin made it, or its file was left out.
+ */
+export type Drift = 'same' | 'differs' | 'onlyGit' | 'onlyCluster' | 'broken' | 'made';
 
 /** What of an object people write: the part Git and the cluster are compared on. */
 function essence(o: Obj): any {
@@ -511,8 +797,20 @@ export interface Comparison {
   live?: Obj;
 }
 
+/** The files its root applies that the hub left out: too many, too large, or links. */
+export const unreadOf = (root: Obj | null, t: GitTarget, skipped: string[] = []): string[] =>
+  root ? skipped.filter(p => readsFile(root, t, p) === true) : [];
+
 /** The repository beside the cluster: each application and operator, and where they part. */
-export function compare(t: GitTarget, entries: GitEntry[], apps: Obj[], subs: Obj[]): Comparison[] {
+export function compare(
+  t: GitTarget,
+  entries: GitEntry[],
+  apps: Obj[],
+  subs: Obj[],
+  root: Obj | null = null,
+  files: GitFile[] = [],
+  skipped: string[] = []
+): Comparison[] {
   const out: Comparison[] = [];
   const seen = new Set<string>();
   for (const e of entries) {
@@ -547,6 +845,7 @@ export function compare(t: GitTarget, entries: GitEntry[], apps: Obj[], subs: Ob
             s.metadata.name === want.metadata.name &&
             s.metadata.namespace === want.metadata.namespace
         );
+      if (live) seen.add(live.metadata.uid ?? live.metadata.name);
       out.push({
         entry: e,
         name: e.name,
@@ -563,13 +862,26 @@ export function compare(t: GitTarget, entries: GitEntry[], apps: Obj[], subs: Ob
       });
     }
   }
-  for (const a of apps)
-    if (
-      a.metadata.annotations?.[ANN.target] === t.metadata.name &&
-      a.metadata.name !== rootName(t) &&
-      !seen.has(a.metadata.uid ?? a.metadata.name)
-    )
-      out.push({ name: a.metadata.name, kind: 'application', live: a, drift: 'onlyCluster' });
+  const unsure =
+    !!root &&
+    (readsFile(root, t, appFile(t, 'x'), files) === null || unreadOf(root, t, skipped).length > 0);
+  const rest = (live: Obj, kind: Comparison['kind']) => {
+    if (live === root || seen.has(live.metadata.uid ?? live.metadata.name)) return;
+    const by = deployedBy(root, live);
+    const written =
+      kind === 'application' &&
+      live.metadata.annotations?.[ANN.target] === t.metadata.name &&
+      live.metadata.name !== rootName(t);
+    if (by || written)
+      out.push({
+        name: live.metadata.name,
+        kind,
+        live,
+        drift: by && unsure ? 'made' : 'onlyCluster',
+      });
+  };
+  for (const a of apps) rest(a, 'application');
+  for (const s of subs) rest(s, 'operator');
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
