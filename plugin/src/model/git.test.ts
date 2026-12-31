@@ -358,6 +358,50 @@ describe('a repository laid out before Galleria', () => {
     expect(findRoot(t, [other, head, main])).toBe(main);
     expect(findRoot(t, [other, head])).toBe(head);
     expect(findRoot(t, [other])).toBe(other);
+    expect(rootGap(other, t)).toMatchObject({
+      unread: true,
+      text: expect.stringContaining('next'),
+    });
+    expect([rootGap(on('head', 'HEAD'), at('.')), rootGap(main, at('.'))]).toEqual([null, null]);
+  });
+
+  it('finds the root that reads the folder of the applications in another way', () => {
+    const from = (path: string, directory?: any) => rootOf(directory, { path });
+    // A second root would deploy the same files, and prune.
+    const only = from('clusters/home/argo');
+    expect(findRoot(at('argo'), [plain('web', 'clusters/home/web'), only])).toBe(only);
+    const all = from('.', { recurse: true, include: 'clusters/home/apps/*' });
+    expect(findRoot(t, [all])).toBe(all);
+    expect(findRoot(t, [from('.'), from('clusters'), from('clusters/home/web')])).toBeNull();
+    // It reads no operators.
+    expect(rootGap(only, at('argo'))).toBeNull();
+    expect(rootGap(only, at('argo'), [], operatorFile(t, 'x'))).toMatchObject({
+      unread: true,
+      title: expect.stringContaining('clusters/home/operators'),
+    });
+  });
+
+  it('looks at each file of a large repository a few times only', () => {
+    let looks = 0;
+    const many = Array.from({ length: 1000 }, (_, i) => ({
+      get path() {
+        looks++;
+        return `clusters/home/more/${i}/values.yaml`;
+      },
+      content: 'a: 1',
+    }));
+    expect(entriesOf(t, many, rootOf())).toEqual([]);
+    expect(looks).toBeLessThan(20 * many.length);
+  });
+
+  it('does not say an application is only in the cluster when its file was not read', () => {
+    const live = track(plain('late', 'late'), 'everything');
+    const drift = (skipped: string[]) =>
+      compare(t, [], [root, live], [], root, [], skipped).map(r => r.drift);
+    expect(drift(['clusters/home/values/x.yaml', 'clusters/home/logo.png'])).toEqual([
+      'onlyCluster',
+    ]);
+    expect(drift(['clusters/home/late.yaml'])).toEqual(['made']);
   });
 
   it("reads Argo CD's patterns, whose * crosses folders", () => {

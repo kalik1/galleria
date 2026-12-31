@@ -24,6 +24,7 @@ import {
   findRoot,
   GitFile,
   GitTarget,
+  operatorFile,
   rootApplication,
   rootGap,
   secretsOf,
@@ -104,7 +105,6 @@ function CommitDialog({
   const root = o.argo ? findRoot(o.target, o.argo.applications) : null;
   const [deploy, setDeploy] = React.useState(!o.removal);
   const needsRoot = !!o.argo && !root;
-  const gap = root && tree ? rootGap(root, o.target, tree.files) : null;
   const canPr = (o.target.spec.provider ?? 'Generic') !== 'Generic';
 
   const read = React.useCallback(() => {
@@ -137,6 +137,18 @@ function CommitDialog({
     [changes]
   );
   const [known, setKnown] = React.useState(false);
+  const operators = operatorFile(o.target, '').replace(/[^/]*$/, '');
+  const gap =
+    root && tree
+      ? rootGap(
+          root,
+          o.target,
+          tree.files,
+          changes.some(c => c.content !== null && c.path.startsWith(operators))
+            ? operatorFile(o.target, 'x')
+            : undefined
+        )
+      : null;
 
   // What runs after a commit to the branch: deploy, then the flow's own step.
   // Nothing deploys a commit without a root, so the step waits for one.
