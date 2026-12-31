@@ -74,9 +74,10 @@ const thing = (group: string, kind?: string, namespace?: string, name?: string) 
 
 /**
  * What each Application has in this cluster, by object. One that is out of
- * sync may only want it: Helm may be the one that still runs it.
+ * sync may only want it: Helm may be the one that still runs it. `all` takes
+ * these too.
  */
-export function deployed(applications: Obj[]): Map<string, string> {
+export function deployed(applications: Obj[], all = false): Map<string, string> {
   const out = new Map<string, string>();
   for (const a of applications) {
     const { server, name } = a.spec?.destination ?? {};
@@ -84,7 +85,7 @@ export function deployed(applications: Obj[]): Map<string, string> {
     if ([server, name].some(x => x && !/^(in-cluster|https:\/\/kubernetes\.default\.svc)$/.test(x)))
       continue;
     for (const r of a.status?.resources ?? [])
-      if (r.status !== 'OutOfSync')
+      if (all || r.status !== 'OutOfSync')
         out.set(thing(r.group ?? '', r.kind, r.namespace, r.name), a.metadata.name);
   }
   return out;
@@ -203,12 +204,15 @@ export function installedApps(w: World): Installed[] {
     if (k) slot(k).ingresses.push(o);
   }
 
+  const listed = deployed(w.applications, true);
   for (const a of w.applications) {
     const m = a.metadata;
     const ann = m.annotations ?? {};
     const chart = chartOf(a) ?? undefined;
     const set = m.ownerReferences?.find(r => r.kind === 'ApplicationSet');
-    const parent = trackedBy(a);
+    // Where Argo CD tracks by a label charts set too, only the parent's list tells.
+    const parent =
+      trackedBy(a) ?? listed.get(thing(G.argo, 'Application', m.namespace, m.name)) ?? null;
     out.push({
       engine: 'argo',
       key: installedKey('argo', m.namespace ?? '', m.name),

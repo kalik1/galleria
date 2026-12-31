@@ -98,6 +98,26 @@ describe('Helm releases Argo CD took over', () => {
     );
   });
 
+  it('an application its parent lists is changed in Git, also without a mark', () => {
+    const of = (name: string, status?: object) =>
+      ({
+        kind: 'Application',
+        metadata: { name, namespace: 'argocd' },
+        spec: { destination: { server: 'https://kubernetes.default.svc' } },
+        status,
+      } as unknown as Obj);
+    const child = { group: 'argoproj.io', kind: 'Application', namespace: 'argocd', name: 'web' };
+    const root = of('root', { resources: [{ ...child, status: 'OutOfSync' }] });
+    const apps = installedApps(world({ applications: [root, of('web'), of('alone')] }));
+    expect(apps.map(a => [a.name, a.managedBy?.name])).toEqual(
+      expect.arrayContaining([
+        ['root', undefined],
+        ['web', 'root'],
+        ['alone', undefined],
+      ])
+    );
+  });
+
   it('a release Helm still manages is not one of them', () => {
     const [i] = installedApps(
       world({
