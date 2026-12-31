@@ -175,7 +175,8 @@ export function rootApplication(
 
 /**
  * The root Application of a target, if the cluster has one (made here or by
- * hand). Of several on its folder, the one that follows its branch.
+ * hand). Of several on its folder, the one that follows its branch; with
+ * none there, one that reads the applications' folder in another way.
  */
 export function findRoot(t: GitTarget, apps: Obj[]): Obj | null {
   const made = apps.find(
@@ -193,8 +194,20 @@ export function findRoot(t: GitTarget, apps: Obj[]): Obj | null {
       )
     );
   return (
-    follows(r => r === branchOf(t)) ?? follows(r => r === 'HEAD') ?? follows(() => true) ?? null
+    follows(r => r === branchOf(t)) ??
+    follows(r => r === 'HEAD') ??
+    follows(() => true) ??
+    apps.find(a => followed(a, t) === null && readsFile(a, t, appFile(t, 'x')) === true) ??
+    null
   );
+}
+
+/** What a root follows instead of the target's branch; null when it is that one, or the server's default. */
+function followed(root: Obj, t: GitTarget): string | null {
+  const all = gitSources(root)
+    .filter(s => !s.ref && sameRepo(s.repoURL, t.spec.url))
+    .map(s => (s.revision || 'HEAD').replace(/^refs\/heads\//, ''));
+  return !all.length || all.some(r => r === 'HEAD' || r === branchOf(t)) ? null : all[0];
 }
 
 const folder = (p?: string) => (p ?? '').replace(/^(\.?\/)+|\/+$/g, '').replace(/^\.$/, '');
@@ -235,6 +248,14 @@ function pattern(glob: string): RegExp | null {
   }
 }
 
+const paths = new WeakMap<GitFile[], Set<string>>();
+/** The paths of a tree: asked for each of its files, so they are gathered once. */
+function pathsOf(files: GitFile[]) {
+  let s = paths.get(files);
+  if (!s) paths.set(files, (s = new Set(files.map(f => f.path))));
+  return s;
+}
+
 /**
  * Whether a root Application applies a file of the repository, by the rules
  * of a directory source; null when Helm, Kustomize or a plugin makes its
@@ -257,10 +278,8 @@ export function readsFile(
       s.kustomize ||
       s.plugin ||
       (!s.directory &&
-        files.some(f =>
-          ['Chart.yaml', 'kustomization.yaml', 'kustomization.yml', 'Kustomization'].some(
-            x => f.path === join(base, x)
-          )
+        ['Chart.yaml', 'kustomization.yaml', 'kustomization.yml', 'Kustomization'].some(x =>
+          pathsOf(files).has(join(base, x))
         ))
     ) {
       unknown = true;
@@ -276,24 +295,42 @@ export function readsFile(
   return unknown ? null : false;
 }
 
-/** What a root Application leaves out, or takes too much of, of the files Galleria writes; null when nothing. */
+/**
+ * What a root Application leaves out, or takes too much of, of the files
+ * Galleria writes; null when nothing. `at` is a file it should apply.
+ */
 export function rootGap(
   root: Obj,
   t: GitTarget,
-  files: GitFile[] = []
+  files: GitFile[] = [],
+  at = appFile(t, 'x')
 ): { title: string; text: string; unread: boolean } | null {
   const name = root.metadata.name;
-  const reads = readsFile(root, t, appFile(t, 'x'), files);
+  const other = followed(root, t);
+  if (other)
+    return {
+      unread: true,
+      title: `${name} does not deploy the branch ${branchOf(t)}`,
+      text: `The Argo CD application ${name} follows ${other} of this repository: what is written to ${branchOf(
+        t
+      )} counts only when it gets there.`,
+    };
+  const dir = at.slice(0, Math.max(0, at.lastIndexOf('/'))) || 'the repository';
+  const reads = readsFile(root, t, at, files);
   if (reads === false)
     return {
       unread: true,
-      title: `${name} does not deploy what is written to ${appsDir(t) || 'the repository'}`,
-      text: `The Argo CD application ${name} reads this repository, but not that folder. Let it read the folder, or choose for the applications a folder it reads, under Connection.`,
+      title: `${name} does not deploy what is written to ${dir}`,
+      text: `The Argo CD application ${name} reads this repository, but not that folder. ${
+        at === operatorFile(t, 'x')
+          ? 'Let it read the folder.'
+          : 'Let it read the folder, or choose for the applications a folder it reads, under Connection.'
+      }`,
     };
   if (reads === null)
     return {
       unread: true,
-      title: `${name} may not deploy what is written to ${appsDir(t) || 'the repository'}`,
+      title: `${name} may not deploy what is written to ${dir}`,
       text: `Helm, Kustomize or a plugin makes what the Argo CD application ${name} deploys: a new file counts only when their files name it.`,
     };
   if (
@@ -679,7 +716,10 @@ export function entriesOf(t: GitTarget, files: GitFile[], root: Obj | null = nul
   return out;
 }
 
-/** `made`: the root deploys it, and Helm, Kustomize or a plugin made it: no file holds it as it is. */
+/**
+ * `made`: the root deploys it, and no file that was read holds it as it is:
+ * Helm, Kustomize or a plugin made it, or its file was left out.
+ */
 export type Drift = 'same' | 'differs' | 'onlyGit' | 'onlyCluster' | 'broken' | 'made';
 
 /** What of an object people write: the part Git and the cluster are compared on. */
@@ -724,6 +764,10 @@ export interface Comparison {
   live?: Obj;
 }
 
+/** The files its root applies that the hub left out: too many, too large, or links. */
+export const unreadOf = (root: Obj | null, t: GitTarget, skipped: string[] = []): string[] =>
+  root ? skipped.filter(p => readsFile(root, t, p) === true) : [];
+
 /** The repository beside the cluster: each application and operator, and where they part. */
 export function compare(
   t: GitTarget,
@@ -731,7 +775,8 @@ export function compare(
   apps: Obj[],
   subs: Obj[],
   root: Obj | null = null,
-  files: GitFile[] = []
+  files: GitFile[] = [],
+  skipped: string[] = []
 ): Comparison[] {
   const out: Comparison[] = [];
   const seen = new Set<string>();
@@ -784,7 +829,9 @@ export function compare(
       });
     }
   }
-  const templated = !!root && readsFile(root, t, appFile(t, 'x'), files) === null;
+  const unsure =
+    !!root &&
+    (readsFile(root, t, appFile(t, 'x'), files) === null || unreadOf(root, t, skipped).length > 0);
   const rest = (live: Obj, kind: Comparison['kind']) => {
     if (live === root || seen.has(live.metadata.uid ?? live.metadata.name)) return;
     const by = deployedBy(root, live);
@@ -797,7 +844,7 @@ export function compare(
         name: live.metadata.name,
         kind,
         live,
-        drift: by && templated ? 'made' : 'onlyCluster',
+        drift: by && unsure ? 'made' : 'onlyCluster',
       });
   };
   for (const a of apps) rest(a, 'application');

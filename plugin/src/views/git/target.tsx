@@ -41,6 +41,7 @@ import {
   SAVED_KINDS,
   toYaml,
   Tree,
+  unreadOf,
   valuesFile,
 } from '../../model/git';
 import { installedKey } from '../../model/installed';
@@ -97,7 +98,16 @@ export function TargetPage({ target }: { target: GitTarget }) {
     () => (tree.data ? entriesOf(target, tree.data.files, root) : []),
     [tree.data, target, root]
   );
-  const rows = compare(target, entries, apps, subs.items, root, tree.data?.files);
+  const rows = compare(
+    target,
+    entries,
+    apps,
+    subs.items,
+    root,
+    tree.data?.files,
+    tree.data?.skipped
+  );
+  const unread = unreadOf(root, target, tree.data?.skipped);
   const gap = root && tree.data && rootGap(root, target, tree.data.files);
   const off = rows.filter(r => r.drift !== 'same' && r.drift !== 'made');
   const loose = unsaved(inst.items);
@@ -290,6 +300,13 @@ export function TargetPage({ target }: { target: GitTarget }) {
       {gap && (
         <Notice tone="warn" title={gap.title}>
           {gap.text}
+        </Notice>
+      )}
+      {unread.length > 0 && (
+        <Notice tone="warn" title={`${count(unread.length, 'file')} of it could not be read here`}>
+          {unread.slice(0, 5).join(', ')}
+          {unread.length > 5 ? ` and ${unread.length - 5} more` : ''}: too large, a link, or beyond
+          what is read at once. Argo CD applies them, and what they hold is not listed below.
         </Notice>
       )}
       <PageTabs tabs={tabs} label={`About ${name}`} />
@@ -1033,7 +1050,7 @@ function Files({ target, tree, reread }: { target: GitTarget; tree: Tree; reread
         )}
         {!!tree.skipped?.length && (
           <Box sx={{ mt: 1, fontSize: t.type.small, color: t.muted }}>
-            Not shown, too large or not text: {tree.skipped.join(', ')}
+            Not shown, too large, too many, a link or not text: {tree.skipped.join(', ')}
           </Box>
         )}
       </Panel>
