@@ -8,8 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import React from 'react';
 import { useArgo, useGitTargets } from '../../api/env';
 import { useAsk, useFeed } from '../../api/feeds';
-import { getRelease, releaseHistory, uninstallRelease, useHub } from '../../api/hub';
-import { wrote } from '../../api/refresh';
+import { getRelease, releaseHistory, useHub } from '../../api/hub';
 import { runTask } from '../../api/tasks';
 import { useUpdates } from '../../api/updates';
 import {
@@ -23,12 +22,12 @@ import {
   withPolicy,
 } from '../../model/argo';
 import { branchOf, forgeUrl } from '../../model/git';
-import { Installed, trackedBy } from '../../model/installed';
+import { Installed, isLeftover, trackedBy } from '../../model/installed';
 import { manifestChanges, parseManifest } from '../../model/manifest';
 import { packageOf } from '../../model/olm';
 import { Obj } from '../../model/types';
 import { appHref, gitHref, hrefFor, packageHref } from '../../shell/nav';
-import { patchApplication, rollback, targetOf } from '../../ui/actions';
+import { forgetRecord, patchApplication, rollback, targetOf } from '../../ui/actions';
 import { AppIcon } from '../../ui/AppIcon';
 import { AppMenu } from '../../ui/AppMenu';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -221,37 +220,11 @@ export function Detail({ i, all }: { i: Installed; all: Installed[] }) {
           It belongs to the repository {i.gitTarget}, which is not connected here any more.
         </Notice>
       )}
-      {rival && (
+      {(rival || isLeftover(i)) && (
         <Notice
           tone="warn"
           title="Argo CD runs the same application"
-          action={
-            <Action
-              onClick={async () => {
-                if (
-                  await confirm({
-                    title: `Make Helm forget ${i.name}`,
-                    confirm: 'Forget it',
-                    consequences: [
-                      'Helm drops its record of the release.',
-                      'Nothing in the cluster is deleted: Argo CD keeps managing the same objects.',
-                    ],
-                  })
-                )
-                  await runTask(
-                    {
-                      title: `Make Helm forget ${i.title}`,
-                      target: { kind: 'Release', namespace: i.namespace, name: i.name },
-                      detail: `drop the Helm record of ${i.namespace}/${i.name}`,
-                    },
-                    () =>
-                      uninstallRelease(i.namespace, i.name, true).finally(() => wrote('Release'))
-                  ).catch(() => undefined);
-              }}
-            >
-              Make Helm forget it
-            </Action>
-          }
+          action={<Action onClick={() => forgetRecord(i)}>Make Helm forget it</Action>}
         >
           Two managers of the same objects undo each other's changes. Once Argo CD has it, Helm's
           record is only in the way.

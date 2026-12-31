@@ -154,6 +154,8 @@ export function errorText(err: unknown): string {
   const msg = e?.message ?? String(err);
   const detail = msg.includes(' - ') ? msg.split(' - ').slice(1).join(' - ') : msg;
   if (e?.status === 403) return refusal(detail);
+  // The hub's refusal to touch what something else manages: nothing changed meanwhile.
+  if (e?.status === 409 && detail.startsWith('Managed elsewhere: ')) return detail;
   if (e?.status === 409)
     return /already exists/i.test(detail)
       ? `Already exists: ${detail}`

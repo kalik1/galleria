@@ -5,7 +5,7 @@ import { useArgo, useGitTargets } from '../api/env';
 import { useFeed } from '../api/feeds';
 import { useHub } from '../api/hub';
 import { useCan } from '../api/permissions';
-import { Installed } from '../model/installed';
+import { Installed, isLeftover } from '../model/installed';
 import { pendingPlan } from '../model/olm';
 import { G, Obj } from '../model/types';
 import { useNav } from '../shell/nav';
@@ -44,6 +44,7 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
   // Deployed from a connected repository: the change goes there, so its owner does not matter.
   const known = targets.items.some(t => t.metadata.name === i.gitTarget);
   const foreign = !known && i.managedBy ? i.managedBy.why : null;
+  const leftover = isLeftover(i);
   const no = canChange ? null : 'Your role does not allow changing it';
   const inGit = !!i.gitTarget && known;
   const savable = i.engine === 'helm' ? !!i.chart?.repoURL : i.engine !== 'olmv1';
@@ -114,7 +115,7 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
         <Action
           icon="mdi:swap-horizontal"
           reason={
-            owned ??
+            foreign ??
             (savable ? null : 'Galleria does not know which repository its chart comes from')
           }
           onClick={() => handToArgo(i, argo.namespace)}
@@ -125,13 +126,15 @@ export function AppMenu({ i, sx, primarySx }: { i: Installed; sx?: object; prima
       )}
       <Action
         icon="mdi:delete-outline"
-        reason={foreign ?? (canDelete ? null : 'Your role does not allow removing it')}
+        reason={
+          (leftover ? null : foreign) ?? (canDelete ? null : 'Your role does not allow removing it')
+        }
         onClick={async () => {
           if (await removeApplication(i, targets.items, argo.namespace)) nav.go('installed');
         }}
         sx={sx}
       >
-        Remove
+        {leftover ? 'Make Helm forget it' : 'Remove'}
       </Action>
     </>
   );

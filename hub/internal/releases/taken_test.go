@@ -1,0 +1,225 @@
+package releases
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/release"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/client-go/rest"
+)
+
+const manifestOf = `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db
+`
+
+const keptOf = `---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web
+  annotations:
+    helm.sh/resource-policy: keep
+`
+
+// cluster is an API server with one release, shop/shop, of the config maps
+// web and db. It remembers every write.
+type cluster struct {
+	mu       sync.Mutex
+	manifest string
+	// live are the config maps' metadata by name; absent ones are not found.
+	live map[string]string
+	// broken are the config maps whose reading fails, with the answer's code.
+	broken map[string]int
+	// hook adds one that runs before and after a delete.
+	hook   bool
+	writes []string
+}
+
+func (c *cluster) record(t *testing.T) string {
+	r := &release.Release{
+		Name: "shop", Namespace: "shop", Version: 1, Manifest: c.manifest,
+		Info:  &release.Info{Status: release.StatusDeployed},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: "shop", Version: "1.0.0"}},
+	}
+	if c.hook {
+		r.Hooks = []*release.Hook{{
+			Name: "farewell", Kind: "ConfigMap", Path: "shop/templates/farewell.yaml",
+			Manifest: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: farewell\n",
+			Events:   []release.HookEvent{release.HookPreDelete, release.HookPostDelete},
+		}}
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	_, _ = w.Write(b)
+	_ = w.Close()
+	data := base64.StdEncoding.EncodeToString([]byte(base64.StdEncoding.EncodeToString(buf.Bytes())))
+	return fmt.Sprintf(`{"kind":"Secret","apiVersion":"v1","metadata":{"name":"sh.helm.release.v1.shop.v1","namespace":"shop","labels":{"owner":"helm","name":"shop","status":"deployed","version":"1"}},"type":"helm.sh/release.v1","data":{"release":"%s"}}`, data)
+}
+
+func (c *cluster) start(t *testing.T) *Engine {
+	status := func(w http.ResponseWriter, code int, reason string) {
+		w.WriteHeader(code)
+		fmt.Fprintf(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"%s","code":%d,"message":"%s"}`, reason, code, reason)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if r.Method != http.MethodGet {
+			c.writes = append(c.writes, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/shop/"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		const secrets, maps = "/api/v1/namespaces/shop/secrets", "/api/v1/namespaces/shop/configmaps/"
+		switch p := r.URL.Path; {
+		case p == "/version":
+			_, _ = w.Write([]byte(`{"major":"1","minor":"33","gitVersion":"v1.33.0"}`))
+		case p == "/api":
+			_, _ = w.Write([]byte(`{"kind":"APIVersions","versions":["v1"]}`))
+		case p == "/apis":
+			_, _ = w.Write([]byte(`{"kind":"APIGroupList","apiVersion":"v1","groups":[]}`))
+		case p == "/api/v1":
+			_, _ = w.Write([]byte(`{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"secrets","namespaced":true,"kind":"Secret","verbs":["get","list","delete","update"]},{"name":"configmaps","namespaced":true,"kind":"ConfigMap","verbs":["get","list","create","delete","patch"]}]}`))
+		case p == secrets:
+			fmt.Fprintf(w, `{"kind":"SecretList","apiVersion":"v1","metadata":{},"items":[%s]}`, c.record(t))
+		case strings.HasPrefix(p, secrets+"/"):
+			_, _ = w.Write([]byte(c.record(t)))
+		case strings.HasPrefix(p, maps):
+			name := strings.TrimPrefix(p, maps)
+			if code := c.broken[name]; code != 0 {
+				status(w, code, "Broken")
+				return
+			}
+			more, ok := c.live[name]
+			if !ok {
+				status(w, http.StatusNotFound, "NotFound")
+				return
+			}
+			fmt.Fprintf(w, `{"kind":"ConfigMap","apiVersion":"v1","metadata":{"name":"%s","namespace":"shop"%s}}`, name, more)
+		default:
+			status(w, http.StatusNotFound, "NotFound")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return &Engine{Config: &rest.Config{Host: srv.URL}}
+}
+
+const (
+	own       = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"}`
+	tracked   = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop","argocd.argoproj.io/tracking-id":"store:/ConfigMap:shop/web"}`
+	labelled  = `,"labels":{"argocd.argoproj.io/instance":"store"}`
+	charts    = `,"labels":{"app.kubernetes.io/instance":"shop"},"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"}`
+	another   = `,"annotations":{"meta.helm.sh/release-name":"shop2","meta.helm.sh/release-namespace":"shop"}`
+	elsewhere = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"other"}`
+)
+
+var alice = &user.DefaultInfo{Name: "alice"}
+
+func TestUninstallAsksWhoManagesTheObjects(t *testing.T) {
+	for name, c := range map[string]struct {
+		manifest string
+		live     map[string]string
+		broken   map[string]int
+		// refused is a part of the message; empty when the uninstall runs.
+		refused  string
+		conflict bool
+	}{
+		"its own":                      {live: map[string]string{"web": own, "db": own}},
+		"gone already":                 {live: map[string]string{}},
+		"the label charts set":         {live: map[string]string{"web": charts, "db": charts}},
+		"one tracked by Argo CD":       {live: map[string]string{"web": tracked, "db": own}, refused: "the Argo CD application store manages what it installed (configmaps/web)", conflict: true},
+		"Argo CD's own label":          {live: map[string]string{"web": own, "db": labelled}, refused: "the Argo CD application store", conflict: true},
+		"another release":              {live: map[string]string{"web": another, "db": own}, refused: "the Helm release shop/shop2", conflict: true},
+		"the name in other namespaces": {live: map[string]string{"web": elsewhere, "db": own}, refused: "the Helm release other/shop", conflict: true},
+		"one it may not read":          {live: map[string]string{"db": own}, broken: map[string]int{"web": http.StatusForbidden}, refused: "to see who manages it"},
+		"one that fails":               {live: map[string]string{"db": own}, broken: map[string]int{"web": http.StatusInternalServerError}, refused: "to see who manages it"},
+		"a kind that is gone":          {manifest: manifestOf + "---\napiVersion: v1\nkind: Widget\nmetadata:\n  name: w\n", live: map[string]string{"web": own, "db": own}, refused: "reading what shop installed"},
+		"a tracked one Helm keeps":     {manifest: keptOf, live: map[string]string{"web": tracked}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := &cluster{manifest: c.manifest, live: c.live, broken: c.broken, hook: c.refused != ""}
+			if cl.manifest == "" {
+				cl.manifest = manifestOf
+			}
+			_, err := cl.start(t).Uninstall(alice, "shop", "shop", false)
+			if c.refused == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				if !slices.Contains(cl.writes, "DELETE secrets/sh.helm.release.v1.shop.v1") {
+					t.Errorf("the release is still there: %v", cl.writes)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.refused) {
+				t.Fatalf("err = %v, want one with %q", err, c.refused)
+			}
+			if apierrors.IsConflict(err) != c.conflict {
+				t.Errorf("conflict = %v, want %v", !c.conflict, c.conflict)
+			}
+			if len(cl.writes) != 0 {
+				t.Errorf("a refused uninstall wrote: %v", cl.writes)
+			}
+		})
+	}
+}
+
+// What the adoption by Argo CD ends with, and the way out of a refusal.
+func TestForgettingATakenReleaseTouchesOnlyItsRecord(t *testing.T) {
+	cl := &cluster{manifest: manifestOf, live: map[string]string{"web": tracked, "db": tracked}, hook: true}
+	if _, err := cl.start(t).Uninstall(alice, "shop", "shop", true); err != nil {
+		t.Fatal(err)
+	}
+	// No hook ran either: it would have made the config map farewell.
+	if want := []string{"DELETE secrets/sh.helm.release.v1.shop.v1"}; !slices.Equal(cl.writes, want) {
+		t.Errorf("writes = %v, want %v", cl.writes, want)
+	}
+}
+
+func TestATakenReleaseIsNotChangedEither(t *testing.T) {
+	ch := &chart.Chart{Metadata: &chart.Metadata{APIVersion: "v2", Name: "shop", Version: "2.0.0"}}
+	for name, do := range map[string]func(*Engine) error{
+		"upgrade": func(e *Engine) error {
+			_, err := e.Upgrade(t.Context(), alice, ch, Change{Name: "shop", Namespace: "shop"})
+			return err
+		},
+		"dry run": func(e *Engine) error {
+			_, err := e.Upgrade(t.Context(), alice, ch, Change{Name: "shop", Namespace: "shop", DryRun: true})
+			return err
+		},
+		"rollback": func(e *Engine) error { return e.Rollback(alice, "shop", "shop", 1) },
+	} {
+		// Helm would write over an object it keeps on an uninstall.
+		for _, manifest := range []string{manifestOf, keptOf} {
+			cl := &cluster{manifest: manifest, live: map[string]string{"web": tracked, "db": own}}
+			if err := do(cl.start(t)); !apierrors.IsConflict(err) || !strings.Contains(err.Error(), "the Argo CD application store") {
+				t.Errorf("%s: err = %v, want a conflict that names the application", name, err)
+			}
+			if len(cl.writes) != 0 {
+				t.Errorf("%s: wrote %v", name, cl.writes)
+			}
+		}
+	}
+}

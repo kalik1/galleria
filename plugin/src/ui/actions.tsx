@@ -27,7 +27,7 @@ import {
   restorable,
   valuesFile,
 } from '../model/git';
-import { Installed } from '../model/installed';
+import { Installed, isLeftover } from '../model/installed';
 import { pendingPlan } from '../model/olm';
 import { ANN, G, Obj } from '../model/types';
 import { dumpValues, secretsIn } from '../model/values';
@@ -183,12 +183,35 @@ export async function currentValues(
 const namespaceStays = (ns: string) =>
   `The namespace ${ns} stays: delete it yourself when nothing else is in it.`;
 
+/** Helm forgets a release Argo CD took over. Its objects are the Application's: nothing is deleted. */
+export async function forgetRecord(i: Installed): Promise<boolean> {
+  const r = await confirm({
+    title: `Make Helm forget ${i.name}`,
+    confirm: 'Forget it',
+    consequences: [
+      'Helm drops its record of the release.',
+      'Nothing in the cluster is deleted: Argo CD keeps managing the same objects.',
+    ],
+  });
+  if (!r) return false;
+  await runTask(
+    {
+      title: `Make Helm forget ${i.title}`,
+      target: { kind: 'Release', namespace: i.namespace, name: i.name },
+      detail: `drop the Helm record of ${i.namespace}/${i.name}`,
+    },
+    () => uninstallRelease(i.namespace, i.name, true).finally(() => wrote('Release'))
+  ).catch(() => undefined);
+  return true;
+}
+
 export async function removeApplication(
   i: Installed,
   targets: GitTarget[],
   argoNamespace: string
 ): Promise<boolean> {
   const title = `Remove ${i.title}`;
+  if (isLeftover(i)) return forgetRecord(i);
   if (i.engine === 'helm') {
     const r = await confirm({
       title,

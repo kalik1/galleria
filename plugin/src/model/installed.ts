@@ -69,6 +69,22 @@ export function trackedBy(o: Obj): string | null {
   return o.metadata.labels?.['argocd.argoproj.io/instance'] ?? null;
 }
 
+/**
+ * The Application that took a Helm release over: Argo CD tracks one of its
+ * workloads. What is left of the release is its record, and Helm acting on
+ * it would delete or overwrite what the Application runs.
+ */
+export function takenOver(workloads: Obj[]): string | null {
+  for (const o of workloads) {
+    const app = trackedBy(o);
+    if (app) return app;
+  }
+  return null;
+}
+
+/** A Helm release of which only the record is left: Argo CD manages its objects. */
+export const isLeftover = (i: Installed) => i.engine === 'helm' && i.managedBy?.kind === 'argo';
+
 /** A workload's state, from its counts. */
 export function workloadState(o: Obj): State {
   const st = o.status ?? {};
@@ -208,6 +224,7 @@ export function installedApps(w: World): Installed[] {
     const k = `${r.namespace}/${r.name}`;
     const own = byRelease.get(k);
     const comp = k4all.get(k);
+    const taker = takenOver(own?.workloads ?? []);
     out.push({
       engine: 'helm',
       key: installedKey('helm', r.namespace, r.name),
@@ -227,6 +244,12 @@ export function installedApps(w: World): Installed[] {
             name: 'k4all',
             why: 'k4all installs and updates it: change it in the k4all addon.',
             kind: 'k4all',
+          }
+        : taker
+        ? {
+            name: taker,
+            why: `The Argo CD application ${taker} manages what this release installed: only Helm's record is left. Change it in ${taker}.`,
+            kind: 'argo',
           }
         : undefined,
       updated: r.updated,
