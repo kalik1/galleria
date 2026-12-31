@@ -279,11 +279,29 @@ func TestAnInstallTakesNothingBackFromItsManager(t *testing.T) {
 func TestAnUpgradeAddsNothingOfAnother(t *testing.T) {
 	cl := &cluster{manifest: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\n", live: map[string]string{"web": own, "db": tracked}}
 	_, err := cl.start(t).Upgrade(t.Context(), alice, shop("web", "db"), Change{Name: "shop", Namespace: "shop"})
-	if !apierrors.IsConflict(err) || !strings.Contains(err.Error(), "(configmaps/db)") {
+	if !apierrors.IsConflict(err) || !strings.Contains(err.Error(), "manages what it would write (configmaps/db). The release itself is in order: give the object another name") {
 		t.Errorf("err = %v, want a conflict about db", err)
+	}
+	// Its record is a good one: nobody is told to drop it.
+	if err != nil && strings.Contains(err.Error(), "Remove the Helm release") {
+		t.Errorf("wrong advice: %v", err)
 	}
 	if len(cl.writes) != 0 {
 		t.Errorf("wrote %v", cl.writes)
+	}
+}
+
+// A good release that goes back to what it had before another took it.
+func TestARollbackBringsNothingOfAnotherBack(t *testing.T) {
+	cl := &cluster{live: map[string]string{"web": tracked}}
+	cfg, err := cl.start(t).action(alice, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGuard(cfg, "shop", "shop", rolledBack)
+	g.adds = true
+	if err := g.recorded(manifestOf); !apierrors.IsConflict(err) || !strings.Contains(err.Error(), "manages what it would write (configmaps/web). The release itself is in order: go back to a revision without it.") {
+		t.Errorf("err = %v", err)
 	}
 }
 

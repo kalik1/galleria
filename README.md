@@ -142,6 +142,14 @@ Controls a role does not allow are disabled with the reason.
   (`managedFields`). The label `app.kubernetes.io/instance` proves nothing:
   charts set it themselves.
 
+  **One case is not seen, and there Remove deletes what runs, with its
+  data:** an Argo CD that tracks by the label `app.kubernetes.io/instance`
+  (`application.resourceTrackingMethod: label` with the default key) and an
+  Application named like the release. The chart set that label already, so
+  Argo CD is in sync without ever writing, and leaves no mark. With such an
+  Argo CD, look for an Application of the same name first, and choose "Keep
+  its objects running" in Remove.
+
   These marks stay when an Application is deleted with its objects kept, or
   handed to Helm. When you are sure that no Argo CD manages the objects, from
   this cluster or another, take the marks off each of them:
