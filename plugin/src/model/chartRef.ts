@@ -88,7 +88,7 @@ export function updateFor(
 
 /** Argo CD follows a range ("1.x", "*", ">=2 <3"): there is no version to bump. */
 export const isRange = (v: string | undefined) =>
-  !v || /[x*<>~^ |]|^HEAD$/i.test(v.replace(/^v/, ''));
+  !v || /[*<>~^ |]|(^|\.)x(\.|-|\+|$)|^HEAD$/i.test(v.replace(/^v/, ''));
 
 /** A release name from a chart's: at most 53 characters (Helm's limit). */
 export function releaseName(chart: string, taken: string[] = []): string {

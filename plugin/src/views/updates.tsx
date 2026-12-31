@@ -5,10 +5,11 @@ import React from 'react';
 import { useArgo, useGitTargets, useInstalled } from '../api/env';
 import { readTree, useHub } from '../api/hub';
 import { Update, useUpdates } from '../api/updates';
+import { compareVersions } from '../model/chartRef';
 import { count } from '../model/format';
 import { Installed } from '../model/installed';
 import { appHref, hrefFor } from '../shell/nav';
-import { approvePlan, changeApplication, currentValues, targetOf } from '../ui/actions';
+import { approvePlan, changeApplication, currentSettings, keeperOf } from '../ui/actions';
 import { AppIcon } from '../ui/AppIcon';
 import { DataTable } from '../ui/DataTable';
 import { confirm } from '../ui/dialogs';
@@ -36,22 +37,34 @@ export default function UpdatesView() {
     setBusy(i.key);
     try {
       if (i.engine === 'olm') return await approvePlan(i);
-      const target = targetOf(i, targets.items);
+      const target = keeperOf(i, targets.items);
       const files = target ? (await readTree(target.metadata.name)).files : undefined;
-      const { text, from } = await currentValues(i, files, target);
-      if (from === 'elsewhere') {
+      const was = await currentSettings(i, target, files);
+      const no = was.why ?? was.kept?.versionReason;
+      if (no || was.from === 'elsewhere') {
         await confirm({
           title: `${i.title} is updated elsewhere`,
           infoOnly: true,
           consequences: [
-            'Its settings are files of a repository Galleria does not manage: change the version there.',
+            no ??
+              'Its settings are files of a repository Galleria does not manage: change the version there.',
+          ],
+        });
+        return false;
+      }
+      if (was.kept && compareVersions(u.version, was.kept.version) <= 0) {
+        await confirm({
+          title: `${i.title} is updated in Git already`,
+          infoOnly: true,
+          consequences: [
+            `${was.kept.entry.file.path} says ${was.kept.version}, and the cluster still runs ${i.version}: Argo CD has not taken it yet.`,
           ],
         });
         return false;
       }
       return await changeApplication(
         i,
-        { version: u.version, values: text },
+        { version: u.version, values: was.text, was },
         targets.items,
         argo.namespace
       );
@@ -68,7 +81,7 @@ export default function UpdatesView() {
   };
   const majors = up.list.filter(x => x.u.jump === 'major').length;
   const blocked = (i: Installed) =>
-    i.managedBy && !targets.items.some(x => x.metadata.name === i.gitTarget)
+    i.managedBy && !keeperOf(i, targets.items)
       ? i.managedBy.why
       : i.engine === 'helm' && hub.status !== 'ready'
       ? "Galleria's hub is not running"

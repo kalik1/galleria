@@ -21,11 +21,18 @@ import { useCan } from '../../api/permissions';
 import { sourcesOf } from '../../model/argo';
 import { compareVersions, isRange } from '../../model/chartRef';
 import { appFile, resourcesDir } from '../../model/git';
+import { writtenTo } from '../../model/inplace';
 import { Installed } from '../../model/installed';
 import { parseManifest } from '../../model/manifest';
 import { G, Obj } from '../../model/types';
 import { parseValues } from '../../model/values';
-import { changeApplication, currentValues, targetOf } from '../../ui/actions';
+import {
+  changeApplication,
+  currentSettings,
+  currentValues,
+  keeperOf,
+  targetOf,
+} from '../../ui/actions';
 import { DataTable } from '../../ui/DataTable';
 import { Field } from '../../ui/form';
 import { Action, Empty, Mono, Notice, Panel, When } from '../../ui/kit';
@@ -377,7 +384,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
   const hub = useHub();
   const argo = useArgo();
   const targets = useGitTargets();
-  const target = targetOf(i, targets.items);
+  const target = keeperOf(i, targets.items);
   const hasRepo = !!i.chart?.repoURL;
   const cur = useAsk(
     hub.status === 'asking' || !targets.loaded
@@ -385,9 +392,10 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
       : `values ${i.key} ${stamp(i)} ${target?.metadata.name ?? ''}`,
     async () => {
       const tree = target && hub.status === 'ready' ? await readTree(target.metadata.name) : null;
-      return currentValues(i, tree?.files, target);
+      return currentSettings(i, target, tree?.files);
     }
   );
+  const kept = cur.data?.kept;
   const vs = useAsk(
     hub.status === 'ready' && hasRepo ? `versions ${i.chart?.repoURL} ${i.chart?.chart}` : null,
     () => chartVersions(i.chart as NonNullable<Installed['chart']>)
@@ -421,6 +429,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
   const elsewhere = cur.data?.from === 'elsewhere';
   const reason =
     foreign ??
+    cur.data?.why ??
     (elsewhere
       ? 'Its values are in a repository that is not connected here'
       : can
@@ -437,7 +446,14 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
     setBusy(true);
     setError(null);
     try {
-      if (await changeApplication(i, { version: v, values }, targets.items, argo.namespace)) {
+      if (
+        await changeApplication(
+          i,
+          { version: v, values, was: cur.data ?? undefined },
+          targets.items,
+          argo.namespace
+        )
+      ) {
         setText(null);
         setVersion(null);
         window.setTimeout(cur.again, 1500);
@@ -475,7 +491,11 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
           )}
           {target && (
             <Box sx={{ fontSize: t.type.small, color: t.muted }}>
-              Written to {appFile(target, i.name)} and its values file.
+              {kept
+                ? writtenTo(kept) && `Written to ${writtenTo(kept)}, only where it changes.`
+                : cur.data.why
+                ? null
+                : `Written to ${appFile(target, i.name)} and its values file.`}
             </Box>
           )}
         </Box>
@@ -483,7 +503,15 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
     >
       <Box sx={{ display: 'grid', gap: 2 }}>
         {foreign && <Notice tone="idle">{foreign}</Notice>}
-        {elsewhere && !foreign && (
+        {cur.data.why && !foreign && <Notice tone="idle">{cur.data.why}</Notice>}
+        {kept && !foreign && (kept.notes.length > 0 || kept.valuesReason) && (
+          <Notice tone="idle">
+            {[kept.valuesReason, ...kept.notes].filter(Boolean).map((x, n) => (
+              <p key={n}>{x}</p>
+            ))}
+          </Notice>
+        )}
+        {elsewhere && !cur.data.why && !foreign && (
           <Notice tone="idle">
             Its values are files of {i.gitRepo ?? 'another repository'}. Connect that repository
             under Git to change them here.
@@ -499,7 +527,11 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
             label="Version"
             id="s-version"
             help={
-              down
+              kept?.versionReason
+                ? kept.versionReason
+                : kept && kept.version !== i.version
+                ? `Its file says ${kept.version}: the cluster has not taken that yet.`
+                : down
                 ? 'An older version may not read data written by a newer one.'
                 : vs.error
                 ? `The versions cannot be read: ${vs.error}`
@@ -513,7 +545,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
                 id="s-version"
                 size="small"
                 value={v}
-                disabled={!!reason || versions.length < 2}
+                disabled={!!reason || !!kept?.versionReason || versions.length < 2}
                 onChange={e => setVersion(String(e.target.value))}
                 sx={{ minWidth: 200 }}
                 MenuProps={{ PaperProps: { sx: { maxHeight: 360 } } }}
@@ -525,7 +557,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
                   </MenuItem>
                 ))}
               </Select>
-              {suggested && suggested !== v && !reason && (
+              {suggested && suggested !== v && !reason && !kept?.versionReason && (
                 <Action icon="mdi:arrow-up-circle-outline" onClick={() => setVersion(suggested)}>
                   Take {suggested}
                 </Action>
@@ -548,7 +580,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
               defaults={def.data?.values ?? ''}
               schema={schema}
               before={before}
-              disabled={reason}
+              disabled={reason ?? kept?.valuesReason}
             />
           </>
         )}

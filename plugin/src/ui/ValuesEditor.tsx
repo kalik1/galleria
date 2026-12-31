@@ -20,6 +20,7 @@ import {
   filterGroups,
   getAt,
   humanize,
+  intoText,
   leafPaths,
   mergeValues,
   parseValues,
@@ -68,7 +69,13 @@ export function ValuesEditor({
     [parsed, def, schema]
   );
   const n = leafPaths(parsed.values).length;
-  const set = (v: Values) => onChange(dumpValues(v));
+  // The text a setting of the form could not be written into.
+  const [stuck, setStuck] = React.useState<string | null>(null);
+  const set = (v: Values) => {
+    const next = intoText(text, v);
+    setStuck(next === null ? text : null);
+    if (next !== null) onChange(next);
+  };
   const live = shortcuts.filter((s): s is Shortcut => !!s);
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -114,6 +121,12 @@ export function ValuesEditor({
       {parsed.error && (
         <Notice tone="err" title="The YAML is not valid">
           {parsed.error}
+        </Notice>
+      )}
+      {stuck === text && (
+        <Notice tone="warn" title="The form cannot change this setting">
+          Others in the text would change with it, such as an anchor or a number like 0644. Change
+          it under YAML.
         </Notice>
       )}
       {unknown.length > 0 && (

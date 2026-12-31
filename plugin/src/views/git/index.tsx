@@ -5,7 +5,7 @@ import React from 'react';
 import { useArgo, useGitTargets, useInstalled, useOwnKinds } from '../../api/env';
 import { useHub } from '../../api/hub';
 import { count } from '../../model/format';
-import { branchOf, findRoot, GitTarget, pathOfTarget } from '../../model/git';
+import { branchOf, deployedBy, findRoot, GitTarget, pathOfTarget, rootGap } from '../../model/git';
 import { Installed } from '../../model/installed';
 import { Obj } from '../../model/types';
 import { gitHref, hrefFor, ViewProps } from '../../shell/nav';
@@ -74,6 +74,16 @@ export const unsaved = (items: Installed[]) =>
       )
   );
 
+/** The applications a target holds: written by Galleria, or deployed by a root that was there before. */
+const heldBy = (target: GitTarget, items: Installed[], apps: Obj[]) => {
+  const root = findRoot(target, apps);
+  return items.filter(
+    i =>
+      i.gitTarget === target.metadata.name ||
+      (!i.gitTarget && !!i.obj && i.engine !== 'helm' && deployedBy(root, i.obj))
+  );
+};
+
 function List() {
   const t = useTokens();
   const targets = useGitTargets();
@@ -81,7 +91,10 @@ function List() {
   const argo = useArgo();
   const apps = inst.items.filter(i => i.engine === 'argo').map(i => i.obj as Obj);
   const loose = unsaved(inst.items);
-  const held = inst.items.filter(i => i.gitTarget);
+  const heldIn = new Map(
+    targets.items.map(x => [x.metadata.name, heldBy(x, inst.items, apps)] as const)
+  );
+  const held = new Set([...inst.items.filter(i => i.gitTarget), ...[...heldIn.values()].flat()]);
   if (!targets.loaded)
     return (
       <Page>
@@ -96,9 +109,9 @@ function List() {
             {!targets.items.length
               ? 'Keep this cluster in Git'
               : loose.length
-              ? `${count(held.length, 'application')} in Git, ${loose.length} only in the cluster`
-              : held.length
-              ? `All ${held.length === 1 ? 'of it is' : `${held.length} applications are`} in Git`
+              ? `${count(held.size, 'application')} in Git, ${loose.length} only in the cluster`
+              : held.size
+              ? `All ${held.size === 1 ? 'of it is' : `${held.size} applications are`} in Git`
               : 'Connected, and still empty'}
           </Box>
           <Box sx={{ color: t.bandMuted, mt: 0.5, maxWidth: '75ch', fontSize: t.type.body }}>
@@ -131,7 +144,7 @@ function List() {
           key={x.metadata.name}
           target={x}
           apps={apps}
-          held={held.filter(i => i.gitTarget === x.metadata.name).length}
+          held={heldIn.get(x.metadata.name)?.length ?? 0}
         />
       ))}
       {targets.items.length > 0 && <DataNote />}
@@ -142,6 +155,7 @@ function List() {
 function TargetRow({ target, apps, held }: { target: GitTarget; apps: Obj[]; held: number }) {
   const t = useTokens();
   const root = findRoot(target, apps);
+  const gap = root && rootGap(root, target);
   return (
     <Panel>
       <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -155,8 +169,12 @@ function TargetRow({ target, apps, held }: { target: GitTarget; apps: Obj[]; hel
           </Box>
         </Box>
         <Box sx={{ fontSize: t.type.body }}>{count(held, 'application')}</Box>
-        <StateLabel tone={root ? 'ok' : 'warn'}>
-          {root ? 'Argo CD deploys it' : 'Nothing deploys it yet'}
+        <StateLabel tone={root && !gap ? 'ok' : 'warn'} title={gap?.title}>
+          {!root
+            ? 'Nothing deploys it yet'
+            : gap
+            ? 'Argo CD deploys it, but look at it'
+            : 'Argo CD deploys it'}
         </StateLabel>
         <LinkAction to={gitHref(target.metadata.name)}>Open</LinkAction>
       </Box>
