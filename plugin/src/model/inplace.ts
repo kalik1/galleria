@@ -24,7 +24,7 @@ import { isRange } from './chartRef';
 import { branchOf, entriesOf, GitEntry, GitFile, GitTarget, sameRepo } from './git';
 import { deepEqual } from './patch';
 import { Obj } from './types';
-import { blockEnd, columnOf, indentOf, lineEnd, pad } from './yamlText';
+import { blockEnd, columnOf, indentOf, lineEnd, pad, withEnds } from './yamlText';
 
 /** An application as its file has it. */
 export interface Kept {
@@ -352,7 +352,6 @@ export function changeKept(live: Obj, kept: Kept, files: GitFile[], change: Kept
   if (newValues !== undefined && kept.valuesReason) throw new Error(kept.valuesReason);
   const out: GitFile[] = [];
   const mark = (old: string, s: string) => (old.startsWith(BOM) ? BOM + s : s);
-  const ends = (old: string, s: string) => (/\r\n/.test(old) ? s.replace(/\r?\n/g, '\r\n') : s);
 
   const inOwn = kept.valuesPath === f.path;
   if (newValues !== undefined && !inOwn) {
@@ -360,7 +359,10 @@ export function changeKept(live: Obj, kept: Kept, files: GitFile[], change: Kept
     const tail = /\s*$/.exec(old)?.[0] ?? '\n';
     out.push({
       path: kept.valuesPath,
-      content: mark(old, ends(old, newValues) + tail),
+      content: mark(
+        old,
+        withEnds(unmarked(old).slice(0, unmarked(old).length - tail.length), newValues, old) + tail
+      ),
       exact: true,
     });
   }
@@ -375,7 +377,7 @@ export function changeKept(live: Obj, kept: Kept, files: GitFile[], change: Kept
   }
   if (newValues !== undefined && inOwn) {
     const [from, to, s] = valuesEdit(text, at, newValues ? newValues.split('\n') : []);
-    edits.push([from, to, ends(text, s)]);
+    edits.push([from, to, withEnds(text.slice(from, to), s, text)]);
   }
   if (edits.length) {
     const next = edits

@@ -5,6 +5,7 @@ import React from 'react';
 import { useArgo, useGitTargets, useInstalled } from '../api/env';
 import { readTree, useHub } from '../api/hub';
 import { Update, useUpdates } from '../api/updates';
+import { compareVersions } from '../model/chartRef';
 import { count } from '../model/format';
 import { Installed } from '../model/installed';
 import { appHref, hrefFor } from '../shell/nav';
@@ -47,6 +48,16 @@ export default function UpdatesView() {
           consequences: [
             no ??
               'Its settings are files of a repository Galleria does not manage: change the version there.',
+          ],
+        });
+        return false;
+      }
+      if (was.kept && compareVersions(u.version, was.kept.version) <= 0) {
+        await confirm({
+          title: `${i.title} is updated in Git already`,
+          infoOnly: true,
+          consequences: [
+            `${was.kept.entry.file.path} says ${was.kept.version}, and the cluster still runs ${i.version}: Argo CD has not taken it yet.`,
           ],
         });
         return false;

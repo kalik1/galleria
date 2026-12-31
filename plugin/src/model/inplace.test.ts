@@ -1,7 +1,9 @@
 import { parseAllDocuments } from 'yaml';
+import { isRange } from './chartRef';
 import { GitFile, GitTarget } from './git';
 import { changeKept, isGenerated, Kept, KeptChange, keptOf } from './inplace';
 import { Obj } from './types';
+import { withEnds } from './yamlText';
 
 const t = {
   metadata: { name: 'home' },
@@ -233,6 +235,26 @@ spec:
         before.replace('replicas: 1', 'replicas: 2')
       );
     }
+  });
+
+  it('leaves each line the end it has, in a file that mixes them', () => {
+    const lines = app(INLINE).split('\n');
+    const mixed = lines
+      .map((l, i) => (i < lines.length - 1 ? l + (i % 2 ? '\r\n' : '\n') : l))
+      .join('');
+    const k = kept(one(mixed));
+    expect(change(mixed, { values: k.values.replace('replicas: 1', 'replicas: 2') })).toBe(
+      mixed.replace('replicas: 1', 'replicas: 2')
+    );
+    const file = withEnds('a: 1\r\nb: 2\nc: 3\r\n', 'a: 1\nnew: x\nb: 2\nc: 3\n', 'a: 1\r\nb: 2\n');
+    expect(file).toBe('a: 1\r\nnew: x\r\nb: 2\nc: 3\r\n');
+  });
+
+  it('takes a version for a range only when it is one', () => {
+    for (const v of ['1.x', 'x', '1.2.x-0', '*', '>=1 <2', '^1.2.0', '~1', '', 'HEAD', undefined])
+      expect(isRange(v), String(v)).toBe(true);
+    for (const v of ['1.0.0-next', 'v2.0.0-exp.1', '1.2.3+x86', '1.2.3'])
+      expect(isRange(v), v).toBe(false);
   });
 
   it('says which settings win over the values', () => {

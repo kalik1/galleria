@@ -38,3 +38,32 @@ export function pairEnd(s: string, at: number): number {
   const col = columnOf(s, at);
   return endWhere(s, at, l => indentOf(l) > col || (indentOf(l) === col && /^ *-(\s|$)/.test(l)));
 }
+
+/**
+ * A new text, its lines ended with \n, in the line ends of the one it
+ * replaces. In a file that mixes them, a line that stays keeps its own.
+ */
+export function withEnds(old: string, next: string, file: string): string {
+  const plain = next.replace(/\r\n/g, '\n');
+  if (!file.includes('\r\n')) return plain;
+  if (!/(^|[^\r])\n/.test(file)) return plain.replace(/\n/g, '\r\n');
+  const [a, b] = [old.split('\n'), plain.split('\n')];
+  const same = (i: number, j: number) => a[i].replace(/\r$/, '') === b[j];
+  const most = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < most && same(head, head)) head++;
+  let tail = 0;
+  while (tail < most - head && same(a.length - 1 - tail, b.length - 1 - tail)) tail++;
+  return b
+    .map((l, i) => {
+      if (i === b.length - 1) return l;
+      const from =
+        i >= b.length - tail
+          ? i - b.length + a.length
+          : i < head || a.length === b.length
+          ? i
+          : Math.max(head - 1, 0);
+      return a[from]?.endsWith('\r') ? `${l}\r` : l;
+    })
+    .join('\n');
+}
