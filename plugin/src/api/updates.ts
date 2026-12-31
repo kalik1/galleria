@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { chartKey, compareVersions, isRange, Jump, updateFor } from '../model/chartRef';
-import { Installed } from '../model/installed';
+import { Installed, isLeftover } from '../model/installed';
 import { operatorUpdate, packageOf, pendingPlan } from '../model/olm';
 import { Obj } from '../model/types';
 import { currentCluster, errorText } from './client';
@@ -87,7 +87,8 @@ export function useUpdates(installed: Installed[]): Updates {
   return React.useMemo(() => {
     const packages = pms.items.map(packageOf);
     const of = (i: Installed): Update | null => {
-      if (i.managedBy?.kind === 'k4all') return null;
+      // An old record is not updated: its Application is.
+      if (i.managedBy?.kind === 'k4all' || isLeftover(i)) return null;
       if (i.engine === 'olm') {
         const sub = i.obj as Obj;
         const plan = pendingPlan(sub, plans.items);
@@ -119,9 +120,7 @@ export function useUpdates(installed: Installed[]): Updates {
         const why = found.get(`${cluster}|${chartKey(i.chart as any)}`)?.error;
         return why ? [{ i, why }] : [];
       }),
-      unknown: installed.filter(
-        i => i.engine === 'helm' && !i.chart?.repoURL && i.managedBy?.kind !== 'k4all'
-      ),
+      unknown: installed.filter(i => i.engine === 'helm' && !i.chart?.repoURL && !i.managedBy),
       loading: busy,
       again: () => {
         fresh.current = true;

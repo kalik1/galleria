@@ -123,16 +123,12 @@ Controls a role does not allow are disabled with the reason.
   release can only be forgotten, with its objects kept. Argo CD is known by
   its annotation `argocd.argoproj.io/tracking-id`, its label
   `argocd.argoproj.io/instance`, or the name its controller writes under
-  (`managedFields`). The label `app.kubernetes.io/instance` proves nothing:
-  charts set it themselves.
-
-  **One case is not seen, and there Remove deletes what runs, with its
-  data:** an Argo CD that tracks by the label `app.kubernetes.io/instance`
-  (`application.resourceTrackingMethod: label` with the default key) and an
-  Application named like the release. The chart set that label already, so
-  Argo CD is in sync without ever writing, and leaves no mark. With such an
-  Argo CD, look for an Application of the same name first, and choose "Keep
-  its objects running" in Remove.
+  (`managedFields`). Where there is no mark, the Applications are asked: an
+  object one of them lists as deployed in this cluster is its own. That
+  finds an Argo CD that tracks by the label `app.kubernetes.io/instance`,
+  which charts set themselves and which therefore proves nothing. It works
+  for a user who may list Applications in all namespaces; for another, and
+  for an Argo CD in another cluster, only the marks count.
 
   These marks stay when an Application is deleted with its objects kept, or
   handed to Helm. When you are sure that no Argo CD manages the objects, from

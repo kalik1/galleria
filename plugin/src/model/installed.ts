@@ -69,14 +69,37 @@ export function trackedBy(o: Obj): string | null {
   return o.metadata.labels?.['argocd.argoproj.io/instance'] ?? null;
 }
 
+const thing = (group: string, kind?: string, namespace?: string, name?: string) =>
+  [group, kind, namespace ?? '', name].join('/');
+
 /**
- * The Application that took a Helm release over: Argo CD tracks one of its
- * workloads. What is left of the release is its record, and Helm acting on
- * it would delete or overwrite what the Application runs.
+ * What each Application has in this cluster, by object. One that is out of
+ * sync may only want it: Helm may be the one that still runs it.
  */
-export function takenOver(workloads: Obj[]): string | null {
+export function deployed(applications: Obj[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of applications) {
+    const { server, name } = a.spec?.destination ?? {};
+    // Names of another cluster's objects may be the same as here.
+    if ([server, name].some(x => x && !/^(in-cluster|https:\/\/kubernetes\.default\.svc)$/.test(x)))
+      continue;
+    for (const r of a.status?.resources ?? [])
+      if (r.status !== 'OutOfSync')
+        out.set(thing(r.group ?? '', r.kind, r.namespace, r.name), a.metadata.name);
+  }
+  return out;
+}
+
+/**
+ * The Application that took a Helm release over: Argo CD marks one of its
+ * workloads, or an Application lists it without a mark. What is left of the
+ * release is its record, and Helm acting on it would delete or overwrite
+ * what the Application runs.
+ */
+export function takenOver(workloads: Obj[], by: Map<string, string> = new Map()): string | null {
   for (const o of workloads) {
-    const app = trackedBy(o);
+    const m = o.metadata;
+    const app = trackedBy(o) ?? by.get(thing('apps', o.kind, m.namespace, m.name));
     if (app) return app;
   }
   return null;
@@ -164,6 +187,7 @@ export function installedApps(w: World): Installed[] {
     for (const [n, c] of Object.entries<any>(m.spec?.components ?? {}))
       if (/^helm/.test(c.type ?? '') && c.management !== 'Removed')
         k4all.set(`${c.namespace || 'default'}/${n}`, n);
+  const by = deployed(w.applications);
   const byRelease = new Map<string, { workloads: Obj[]; ingresses: Obj[] }>();
   const slot = (k: string) => {
     let s = byRelease.get(k);
@@ -224,7 +248,7 @@ export function installedApps(w: World): Installed[] {
     const k = `${r.namespace}/${r.name}`;
     const own = byRelease.get(k);
     const comp = k4all.get(k);
-    const taker = takenOver(own?.workloads ?? []);
+    const taker = comp ? null : takenOver(own?.workloads ?? [], by);
     out.push({
       engine: 'helm',
       key: installedKey('helm', r.namespace, r.name),
@@ -236,7 +260,14 @@ export function installedApps(w: World): Installed[] {
       version: r.chartVersion,
       appVersion: r.appVersion,
       chart: { repoURL: r.repo ?? '', chart: r.chart, version: r.chartVersion, source: r.source },
-      state: releaseState(r, own?.workloads ?? []),
+      // How it runs is said once, by the Application.
+      state: taker
+        ? {
+            tone: 'idle',
+            word: 'Old Helm record',
+            reason: `The Argo CD application ${taker} runs it now.`,
+          }
+        : releaseState(r, own?.workloads ?? []),
       release: r,
       urls: ingressUrls(own?.ingresses ?? []),
       managedBy: comp
