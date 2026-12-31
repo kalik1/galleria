@@ -18,7 +18,9 @@ the change has to be there, and every other thing has to be what it was. If
 not, nothing is written.
 
 A change made in the form goes into the text of the values the same way,
-one setting at a time, so their comments stay too.
+one setting at a time, so their comments stay too. Where that would write
+another setting in another way (0644 as 644, an anchor as a copy), the form
+says so and changes nothing: the text itself can still be edited.
 
 What has a reach that does not show is not changed: anchors, aliases, merge
 keys and tags, files a program writes, encrypted values. A values file that

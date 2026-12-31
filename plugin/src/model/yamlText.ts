@@ -10,15 +10,15 @@ export const lineEnd = (s: string, at: number) => {
 
 export const columnOf = (s: string, at: number) => at - lineStart(s, at);
 export const indentOf = (line: string) => /^ */.exec(line)?.[0].length ?? 0;
-export const pad = (lines: string[], n: number) =>
-  lines.map(l => (l.trim() ? ' '.repeat(n) + l : ''));
+export const pad = (lines: string[], n: number) => lines.map(l => (l ? ' '.repeat(n) + l : ''));
 
 function endWhere(s: string, at: number, inside: (line: string) => boolean): number {
   let end = lineEnd(s, at);
   for (let from = s.indexOf('\n', end) + 1; from > 0; ) {
     const to = lineEnd(s, from);
     const line = s.slice(from, to);
-    if (line.trim()) {
+    // A comment may stand further left than the lines it is among.
+    if (line.trim() && (inside(line) || !/^\s*#/.test(line))) {
       if (/^(---|\.\.\.)(\s|$)/.test(line) || !inside(line)) break;
       end = to;
     }

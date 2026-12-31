@@ -146,17 +146,19 @@ spec:
       helm: {valueFiles: [$repo/argo/values/shared.yaml]}
     - {repoURL: 'https://git.example/me/home', targetRevision: main, ref: repo}
 `;
+    const inGit = two('git').replace('chart: web', 'path: charts/web');
     const shared = '# ours\r\nreplicas: 1';
     const files = [
       { path: 'argo/web-app.yaml', content: two('web') },
       { path: 'argo/api-app.yaml', content: two('api') },
+      { path: 'argo/git-app.yaml', content: inGit },
       { path: 'argo/values/shared.yaml', content: shared },
     ];
     const k = kept(files);
     expect([k.valuesPath, k.valuesReason, k.notes]).toEqual([
       'argo/values/shared.yaml',
       null,
-      ['api read argo/values/shared.yaml too: they change with it.'],
+      ['api, git read argo/values/shared.yaml too: they change with it.'],
     ]);
     expect(changeKept(live, k, files, { values: '# ours\nreplicas: 2\n' })).toEqual([
       { path: 'argo/values/shared.yaml', content: '# ours\r\nreplicas: 2', exact: true },
@@ -190,6 +192,47 @@ spec:
       'no Helm chart'
     );
     expect(isGenerated({ path: 'x', content: `a: 1\n# DO NOT EDIT\n` })).toBe(false);
+  });
+
+  it('writes no version over a placeholder, and nothing into an encrypted file', () => {
+    for (const v of ['${VERSION}', '$VERSION', 'main']) {
+      const k = kept(one(app(INLINE).replace('1.2.3', v)));
+      expect(k.versionReason).toContain('something fills it in');
+      expect(k.valuesReason).toBeNull();
+    }
+    expect(kept(one(app(INLINE).replace('1.2.3', 'v1.2.3'))).versionReason).toBeNull();
+    // SOPS signs what it leaves readable too, such as the version.
+    expect(read(one(`${app(INLINE)}sops:\n  mac: ENC[AES256_GCM,x]\n`))).toContain('SOPS');
+    for (const sealed of [
+      '$ANSIBLE_VAULT;1.1;AES256\n6162',
+      '-----BEGIN AGE ENCRYPTED FILE-----\nabc\n-----END AGE ENCRYPTED FILE-----',
+    ])
+      expect(
+        kept(one(app(INLINE).replace('# how many', sealed.replace(/\n/g, '\n        '))))
+          .valuesReason
+      ).toContain('encrypted');
+  });
+
+  it('reads valuesObject past a comment that stands further left', () => {
+    const before = app(
+      `    helm:\n      valuesObject:\n        replicas: 1\n# later: 3\n        tag: x\n# end\n`
+    );
+    const k = kept(one(before));
+    expect(k.values).toBe('replicas: 1\n# later: 3\ntag: x');
+    const after = change(before, { values: k.values.replace('replicas: 1', 'replicas: 2') });
+    expect(after).toContain('        replicas: 2\n        # later: 3\n        tag: x\n# end\n');
+  });
+
+  it('keeps a line of spaces in a text of the values', () => {
+    for (const at of ['values: |', 'valuesObject:']) {
+      const before = app(
+        `    helm:\n      ${at}\n        replicas: 1\n        s: |\n          a\n             \n          b\n`
+      );
+      const { values } = kept(one(before));
+      expect(change(before, { values: values.replace('replicas: 1', 'replicas: 2') })).toBe(
+        before.replace('replicas: 1', 'replicas: 2')
+      );
+    }
   });
 
   it('says which settings win over the values', () => {

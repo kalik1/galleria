@@ -67,11 +67,19 @@ hosts:
     expect(intoText(odd, { ...v, map: { b: '2', c: 'other\n' } })).toBe(
       odd.replace('   c: |\n     text\n', '   c: |\n     other\n')
     );
-    const flow = '{a: 1, b: {c: 2}} # all\n';
-    expect(parseValues(intoText(flow, { a: 1, b: { c: 3 } })).values).toEqual({
-      a: 1,
-      b: { c: 3 },
-    });
+    const flow = '{a:   1, b: {c: 2}} # all\n';
+    expect(intoText(flow, { a: 1, b: { c: 3 } })).toBe('{a:   1, b: {c: 3}} # all\n');
+    expect(intoText(flow, { a: 1, b: { c: 2, d: 3 } })).toContain('d: 3');
+  });
+
+  it('never changes how another setting is written: 0644 is not 644 to Helm', () => {
+    const odd = 'mode: 0644\nid: 12345678901234567890\nimage: {tag: x}\nbase: &b {c: 1}\nuse: *b\n';
+    const v = parseValues(odd).values;
+    expect(intoText(odd, { ...v, image: { tag: 'y' } })).toBe(odd.replace('tag: x', "tag: 'y'"));
+    expect(intoText(odd, { ...v, mode: 420 })).toBe(odd.replace('0644', '420'));
+    // Laid out anew, both numbers would be other ones, or the anchor would be gone.
+    expect(intoText(odd, { ...v, image: { tag: 'x', pull: 'z' } })).toBeNull();
+    expect(intoText(odd, { ...v, use: { c: 2 } })).toBeNull();
   });
 
   it('writes new values, and none', () => {

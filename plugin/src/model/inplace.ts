@@ -135,7 +135,8 @@ const isBlockMap = (n: Node | null) => isMap(n) && !n.flow && n.items.length > 0
 
 /* --------------------------------------------------- what is there */
 
-const SEALED = /^sops:\s*$|\bENC\[AES256_GCM,|<path:[^>\n]+>|\bref\+[a-z0-9]+:\/\//m;
+const SEALED =
+  /^sops:\s*$|\bENC\[AES256_GCM,|<path:[^>\n]+>|\bref\+[a-z0-9]+:\/\/|\$ANSIBLE_VAULT;|-----BEGIN (AGE ENCRYPTED FILE|PGP MESSAGE)-----/m;
 const GENERATED = /do not edit|@generated|\b(auto-?|code )?generated (by|from)\b/i;
 
 /** A file whose first lines say that a program writes it. */
@@ -148,11 +149,14 @@ export const isGenerated = (f: GitFile): boolean => {
   return GENERATED.test(head.join('\n'));
 };
 
-/** The files of this repository an Application takes its values from; null for one that is elsewhere. */
-function valueFilesOf(app: Obj, t: GitTarget): (string | null)[] {
+/**
+ * The files of this repository an Application takes its values from; null
+ * for one that is elsewhere. `any`: for a chart that lies in Git too.
+ */
+function valueFilesOf(app: Obj, t: GitTarget, any = false): (string | null)[] {
   const all = sourcesOf(app);
   return all
-    .filter(s => s.chart)
+    .filter(s => any || s.chart)
     .flatMap(s => s.helm?.valueFiles ?? [])
     .map((f: string) => {
       const m = /^\$([^/]+)\/(.+)$/.exec(f);
@@ -182,7 +186,7 @@ export function keptOf(
     return e.name === live.metadata.name && (!ns || ns === live.metadata.namespace);
   });
   if (!mine.length)
-    return `No file of ${t.metadata.name} holds it as it is: Helm, Kustomize or a plugin makes it. Change it in Git.`;
+    return `No file of ${t.metadata.name} that can be read here holds it as it is: Helm, Kustomize or a plugin makes it, or its file is not valid. Change it in Git.`;
   if (mine.length > 1)
     return `More than one file holds it: ${mine
       .map(e => e.file.path)
@@ -191,6 +195,8 @@ export function keptOf(
   const { path, content } = entry.file;
   if (isGenerated(entry.file)) return `${path} says that a program writes it: change it there.`;
   const text = unmarked(content);
+  // SOPS signs the whole file: any change by hand makes it unreadable.
+  if (/^sops:/m.test(text)) return `${path} is encrypted with SOPS: change it with that tool.`;
   const app = entry.objects.find(o => o.kind === 'Application' && o.metadata.name === entry.name);
   if (!app) return `${path} is not valid.`;
   if (!sourcesOf(app).some(s => s.chart))
@@ -206,6 +212,8 @@ export function keptOf(
     ? `It follows ${
         now || 'the newest version'
       }: Argo CD chooses the version. Change that in ${path}.`
+    : !/^v?\d/.test(now)
+    ? `${now} is no version: something fills it in. Change that in ${path}.`
     : null;
 
   const helm = sourcesOf(app).find(s => s.chart)?.helm ?? {};
@@ -252,7 +260,7 @@ export function keptOf(
       if (isGenerated(f)) kept.valuesReason = `${f.path} says that a program writes it.`;
       const others = new Set(
         [...apps, ...entries.flatMap(e => e.objects.filter(o => o.kind === 'Application'))]
-          .filter(o => o.metadata.name !== entry.name && valueFilesOf(o, t).includes(f.path))
+          .filter(o => o.metadata.name !== entry.name && valueFilesOf(o, t, true).includes(f.path))
           .map(o => o.metadata.name)
       );
       if (others.size)

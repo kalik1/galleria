@@ -88,10 +88,12 @@ before it is made. The rest is changed in Git, and so is an application
 - without a chart, or made by an ApplicationSet, Helm, Kustomize or a plugin;
 - in a file that says a program writes it, or in more than one file;
 - with YAML anchors or tags on the way to what would change;
-- whose values are encrypted (SOPS) or filled in by a plugin, come from
+- in a file SOPS encrypted: it signs the version too;
+- whose values are encrypted or filled in by a plugin, come from
   several files, or are outside the target's folder (its version can still
   be changed);
-- that follows a range of versions (its values can still be changed).
+- that follows a range of versions, or whose version is a placeholder (its
+  values can still be changed).
 
 See [ADR-0005](docs/adr/0005-changes-in-place.md).
 

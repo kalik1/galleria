@@ -215,6 +215,7 @@ export async function changeApplication(
             version: change.version !== i.version ? change.version : undefined,
             values: edited ? change.values : undefined,
           }),
+          theirs: kept.entry.file.path,
         };
       },
       message: title,
