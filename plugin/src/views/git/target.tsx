@@ -31,6 +31,7 @@ import {
   findRoot,
   forgeUrl,
   GitTarget,
+  goesWith,
   madeBy,
   operatorContent,
   operatorFile,
@@ -319,7 +320,7 @@ export function TargetPage({ target }: { target: GitTarget }) {
       {tab === 'save' && <Unsaved target={target} />}
       {tab === 'files' &&
         (tree.data ? (
-          <Files target={target} tree={tree.data} reread={tree.again} />
+          <Files target={target} tree={tree.data} rows={rows} root={root} reread={tree.again} />
         ) : (
           !tree.error && <Loading />
         ))}
@@ -916,7 +917,19 @@ function SaveObjects({ target }: { target: GitTarget }) {
   );
 }
 
-function Files({ target, tree, reread }: { target: GitTarget; tree: Tree; reread: () => void }) {
+function Files({
+  target,
+  tree,
+  rows,
+  root,
+  reread,
+}: {
+  target: GitTarget;
+  tree: Tree;
+  rows: Comparison[];
+  root: Obj | null;
+  reread: () => void;
+}) {
   const t = useTokens();
   const nav = useNav();
   const argo = useArgo();
@@ -935,6 +948,8 @@ function Files({ target, tree, reread }: { target: GitTarget; tree: Tree; reread
       title: `${remove ? 'Delete' : 'Change'} ${short(cur.path)}`,
       target,
       danger: remove,
+      removal: remove,
+      consequences: remove ? goesWith(cur.path, rows, root, target, tree.files) : undefined,
       message: `${remove ? 'Delete' : 'Change'} ${short(cur.path)}`,
       files: () =>
         remove

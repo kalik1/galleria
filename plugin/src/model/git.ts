@@ -1019,3 +1019,68 @@ export function withoutDefaults(o: Obj): Obj {
   }
   return c;
 }
+
+const SYNC_OPTIONS = 'argocd.argoproj.io/sync-options';
+const KEPT = /(^|,)\s*Prune=false\s*(,|$)/;
+
+/** What goes in the cluster with a file that is deleted from the repository, for the user to read first. */
+export function goesWith(
+  path: string,
+  rows: Comparison[],
+  root: Obj | null,
+  t: GitTarget,
+  files: GitFile[]
+): string[] {
+  const prunes = (o?: Obj | null) => !!o?.spec?.syncPolicy?.automated?.prune;
+  const out: string[] = [];
+  let data = false;
+  const file = files.find(f => f.path === path);
+  const objects = file ? objectsOf(file).objects : [];
+  const own = rows.filter(
+    r =>
+      r.entry?.file.path === path &&
+      (r.kind === 'application' || r.entry.objects.some(isSubscription))
+  );
+  for (const r of own) {
+    if (!r.live) continue;
+    if (!prunes(root))
+      out.push(`${r.name} stays in the cluster as it is: nothing here deletes it with its file.`);
+    else if (r.kind === 'operator')
+      out.push(
+        `Argo CD deletes the subscription ${r.name}. The version that is installed keeps running, without updates.`
+      );
+    else if ((r.live.metadata.finalizers ?? []).some(f => f.startsWith(FINALIZER))) {
+      data = true;
+      out.push(
+        `Argo CD deletes the application ${r.name} and everything it created, with its data, once the file is gone from the branch.`
+      );
+    } else
+      out.push(
+        `Argo CD forgets the application ${r.name} once the file is gone from the branch. Its objects keep running, and nothing manages them.`
+      );
+  }
+  for (const r of rows) {
+    if (r.entry?.valuesFile?.path === path)
+      out.push(`${r.name} reads its values from this file: without it Argo CD cannot deploy it.`);
+    if (r.live && path.startsWith(`${resourcesDir(t, r.name)}/`) && prunes(r.live)) {
+      data = true;
+      out.push(`${r.name} deploys this file: Argo CD deletes what it lists, with its data.`);
+    }
+  }
+  const read = root && prunes(root) ? readsFile(root, t, path, files) : false;
+  if (!own.length && (read === null || (read && objects.length))) {
+    data = true;
+    out.push(
+      read
+        ? 'Argo CD deletes what this file lists once it is gone from the branch.'
+        : 'Argo CD may make objects from this file: it deletes them once the file is gone from the branch.'
+    );
+  }
+  for (const o of read ? objects : []) {
+    if (o.kind !== 'Namespace' || KEPT.test(o.metadata.annotations?.[SYNC_OPTIONS] ?? '')) continue;
+    data = true;
+    out.push(`The namespace ${o.metadata.name} goes too, with everything in it.`);
+  }
+  if (data) out.push('Reverting the commit brings the objects back, not their data.');
+  return out;
+}
