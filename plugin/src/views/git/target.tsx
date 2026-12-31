@@ -12,7 +12,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import React from 'react';
 import { errorText, kget, objPath } from '../../api/client';
 import { useArgo, useGitTargets, useInstalled } from '../../api/env';
-import { refetch, useAsk, useFeed } from '../../api/feeds';
+import { feedNow, refetch, useAsk, useFeed } from '../../api/feeds';
 import { readTree } from '../../api/hub';
 import { runTask } from '../../api/tasks';
 import { appState, chartOf, refreshPatch } from '../../model/argo';
@@ -949,7 +949,9 @@ function Files({
       target,
       danger: remove,
       removal: remove,
-      consequences: remove ? goesWith(cur.path, rows, root, target, tree.files) : undefined,
+      consequences: remove
+        ? goesWith(cur.path, rows, root, target, tree.files, feedNow('applications').items)
+        : undefined,
       message: `${remove ? 'Delete' : 'Change'} ${short(cur.path)}`,
       files: () =>
         remove

@@ -1,5 +1,5 @@
 import type { Release } from '../api/hub';
-import { installedApps, isLeftover, World } from './installed';
+import { installedApps, isLeftover, mayMissArgo, World } from './installed';
 import { Obj } from './types';
 
 const release = (name: string, namespace: string) =>
@@ -68,6 +68,63 @@ describe('Helm releases Argo CD took over', () => {
     const [i] = installedApps(world(taken));
     expect(isLeftover(i)).toBe(true);
     expect(i.managedBy?.why).toContain('not in this cluster');
+  });
+
+  it('an Application that lists it is enough, when Argo CD left no mark', () => {
+    const app = (destination: object, kind = 'Deployment', status = 'Synced') =>
+      ({
+        kind: 'Application',
+        metadata: { name: 'my-shop', namespace: 'argocd' },
+        spec: { destination, source: { repoURL: 'https://charts.example', chart: 'shop' } },
+        status: { resources: [{ group: 'apps', kind, namespace: 'shop', name: 'web', status }] },
+      } as unknown as Obj);
+    const of = (a: Obj) =>
+      installedApps(
+        world({
+          applications: [a],
+          releases: [release('my-shop', 'shop')],
+          workloads: [workload('web', 'shop', 'my-shop')],
+        })
+      ).find(x => x.engine === 'helm')!;
+    const here = of(app({ server: 'https://kubernetes.default.svc' }));
+    expect(isLeftover(here)).toBe(true);
+    expect(here.state.word).toBe('Old Helm record');
+    expect(isLeftover(of(app({ name: 'in-cluster' })))).toBe(true);
+    // Made, and never synced: Helm still runs it.
+    expect(isLeftover(of(app({ name: 'in-cluster' }, 'Deployment', 'OutOfSync')))).toBe(false);
+    expect(isLeftover(of(app({ server: 'https://far.example' })))).toBe(false);
+    expect(isLeftover(of(app({ server: 'https://kubernetes.default.svc' }, 'DaemonSet')))).toBe(
+      false
+    );
+  });
+
+  it('an application its parent lists is changed in Git, also without a mark', () => {
+    const of = (name: string, status?: object) =>
+      ({
+        kind: 'Application',
+        metadata: { name, namespace: 'argocd' },
+        spec: { destination: { server: 'https://kubernetes.default.svc' } },
+        status,
+      } as unknown as Obj);
+    const child = { group: 'argoproj.io', kind: 'Application', namespace: 'argocd', name: 'web' };
+    const root = of('root', { resources: [{ ...child, status: 'OutOfSync' }] });
+    const apps = installedApps(world({ applications: [root, of('web'), of('alone')] }));
+    expect(apps.map(a => [a.name, a.managedBy?.name])).toEqual(
+      expect.arrayContaining([
+        ['root', undefined],
+        ['web', 'root'],
+        ['alone', undefined],
+      ])
+    );
+  });
+
+  it('is not sure of it for a user who does not see every application', () => {
+    const seen = { loaded: true, absent: false, forbidden: false };
+    expect(mayMissArgo(seen)).toBe(false);
+    expect(mayMissArgo({ ...seen, absent: true })).toBe(false);
+    expect(mayMissArgo({ ...seen, forbidden: true })).toBe(true);
+    expect(mayMissArgo({ ...seen, partial: true })).toBe(true);
+    expect(mayMissArgo({ ...seen, loaded: false })).toBe(true);
   });
 
   it('a release Helm still manages is not one of them', () => {

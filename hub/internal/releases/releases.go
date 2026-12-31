@@ -25,10 +25,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
@@ -40,6 +42,8 @@ import (
 
 // Resource is the resource named in errors.
 var Resource = schema.GroupResource{Group: "hub.galleria.magesgate.com", Resource: "releases"}
+
+var applications = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
 
 // Engine runs Helm.
 type Engine struct {
@@ -480,7 +484,8 @@ func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bo
 	if err != nil {
 		return "", err
 	}
-	if err := newGuard(cfg, namespace, name, uninstalled).recorded(now...); err != nil {
+	g := newGuard(cfg, namespace, name, uninstalled)
+	if err := g.recorded(now...); err != nil {
 		return "", err
 	}
 	un := action.NewUninstall(cfg)
@@ -488,6 +493,10 @@ func (e *Engine) Uninstall(u user.Info, namespace, name string, keepResources bo
 	res, err := un.Run(name)
 	if err != nil {
 		return "", asStatus(err, name)
+	}
+	if g.unseen {
+		klog.InfoS("Removed a release without knowing whether Argo CD deploys it: its user may not list Applications", "user", u.GetName(), "release", namespace+"/"+name)
+		return strings.TrimSpace(res.Info + "\n" + unseen), nil
 	}
 	return res.Info, nil
 }
@@ -506,6 +515,10 @@ type guard struct {
 	// record is in order.
 	adds          bool
 	taken, owners map[string]bool
+	// free are the objects that carry no mark.
+	free kube.ResourceList
+	// unseen: Argo CD is here, and the user may not list its applications.
+	unseen bool
 	// refused is what Run answered: Helm wraps it in words of its own.
 	refused error
 }
@@ -569,12 +582,93 @@ func (g *guard) look(list kube.ResourceList) error {
 		}
 		if by := ownerOf(o, g.namespace, g.name); by != "" {
 			g.owners[by], g.taken[i.ObjectName()] = true, true
+		} else {
+			g.free = append(g.free, i)
+		}
+	}
+	return nil
+}
+
+// thing is an object as an Application's status names it.
+type thing struct{ group, kind, namespace, name string }
+
+// unseen is said of a release that was removed on the marks alone.
+const unseen = "Argo CD is in this cluster and you may not list its applications: whether one of them deploys these objects was not checked."
+
+// here are the names an Application gives the cluster its Argo CD runs in.
+// Another address may be this cluster too: only the marks tell then.
+var here = []string{"", "in-cluster", "https://kubernetes.default.svc"}
+
+// ask looks for the objects without a mark among what the Applications say
+// they deploy. An Argo CD that tracks by a label the chart sets itself finds
+// nothing to change, and leaves no mark. The user's own rights count: who may
+// not list Applications is not told of them: the marks decide alone, and the
+// answer says so.
+func (g *guard) ask() error {
+	c, err := g.cfg.RESTClientGetter.ToRESTConfig()
+	if err != nil {
+		return err
+	}
+	client, err := dynamic.NewForConfig(c)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	deploys := map[thing]string{}
+	for next := ""; ; {
+		l, err := client.Resource(applications).List(ctx, metav1.ListOptions{Limit: 100, Continue: next})
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if apierrors.IsForbidden(err) {
+			// Without the right the answer is the same where there is no Argo CD.
+			d, err := discovery.NewDiscoveryClientForConfig(c)
+			if err != nil {
+				return err
+			}
+			_, err = d.ServerResourcesForGroupVersion(applications.GroupVersion().String())
+			g.unseen = !apierrors.IsNotFound(err)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading the Argo CD applications, to see what they deploy: %w", err)
+		}
+		for _, a := range l.Items {
+			server, _, _ := unstructured.NestedString(a.Object, "spec", "destination", "server")
+			name, _, _ := unstructured.NestedString(a.Object, "spec", "destination", "name")
+			if !slices.Contains(here, server) || !slices.Contains(here, name) {
+				continue
+			}
+			all, _, _ := unstructured.NestedSlice(a.Object, "status", "resources")
+			for _, r := range all {
+				if m, ok := r.(map[string]any); ok {
+					s := func(k string) string { v, _ := m[k].(string); return v }
+					deploys[thing{s("group"), s("kind"), s("namespace"), s("name")}] = a.GetName()
+				}
+			}
+		}
+		if next = l.GetContinue(); next == "" {
+			break
+		}
+	}
+	for _, i := range g.free {
+		k := i.Mapping.GroupVersionKind
+		if app := deploys[thing{k.Group, k.Kind, i.Namespace, i.Name}]; app != "" {
+			g.owners["the Argo CD application "+app], g.taken[i.ObjectName()] = true, true
 		}
 	}
 	return nil
 }
 
 func (g *guard) verdict() error {
+	otherwise := fmt.Sprintf("If nothing manages them any more, take the marks off them, such as the annotation %s: Galleria's README says how, under Limits.", argoTracking)
+	if len(g.taken) == 0 && len(g.free) > 0 {
+		if err := g.ask(); err != nil {
+			return err
+		}
+		otherwise = "They carry no mark of it: the application itself lists them. If it is not to manage them, delete it without its objects."
+	}
 	if len(g.taken) == 0 {
 		return nil
 	}
@@ -599,8 +693,8 @@ func (g *guard) verdict() error {
 	return &apierrors.StatusError{ErrStatus: metav1.Status{
 		Status: metav1.StatusFailure, Code: http.StatusConflict, Reason: metav1.StatusReasonConflict,
 		Details: &metav1.StatusDetails{Group: Resource.Group, Kind: Resource.Resource, Name: g.name},
-		Message: fmt.Sprintf("Managed elsewhere: %s was not %s, because %s manages what it %s (%s%s). %s If nothing manages them any more, take the marks off them, such as the annotation %s: Galleria's README says how, under Limits.",
-			g.name, g.verb, strings.Join(sorted(g.owners), " and "), did, strings.Join(what, ", "), more, instead, argoTracking),
+		Message: fmt.Sprintf("Managed elsewhere: %s was not %s, because %s manages what it %s (%s%s). %s %s",
+			g.name, g.verb, strings.Join(sorted(g.owners), " and "), did, strings.Join(what, ", "), more, instead, otherwise),
 	}}
 }
 

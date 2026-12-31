@@ -227,7 +227,12 @@ export function Detail({ i, all }: { i: Installed; all: Installed[] }) {
         <Notice
           tone="warn"
           title="Argo CD runs the same application"
-          action={<Action onClick={() => forgetRecord(i)}>Make Helm forget it</Action>}
+          // An old record has the button in its header already.
+          action={
+            isLeftover(i) ? undefined : (
+              <Action onClick={() => forgetRecord(i)}>Make Helm forget it</Action>
+            )
+          }
         >
           Two managers of the same objects undo each other's changes. Once Argo CD has it, Helm's
           record is only in the way.

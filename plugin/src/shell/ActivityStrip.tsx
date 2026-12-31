@@ -28,7 +28,8 @@ export function ActivityStrip() {
     .filter(
       o =>
         (o.status === 'running' && now - o.started < 10 * 60_000) ||
-        (o.finished && now - o.finished < 8000)
+        // A refusal takes longer to read, and says what to do instead.
+        (o.finished && now - o.finished < (o.status === 'failed' ? 25_000 : 8000))
     )
     .slice(0, 3);
   return (
@@ -87,7 +88,7 @@ export function ActivityStrip() {
                   title={o.message}
                   sx={{ fontSize: t.type.small, color: t.bandMuted, overflowWrap: 'anywhere' }}
                 >
-                  {clip(o.message, 240)}
+                  {clip(o.message, o.status === 'failed' ? 800 : 240)}
                 </Box>
               )}
             </Box>
