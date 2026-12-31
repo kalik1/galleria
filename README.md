@@ -69,7 +69,9 @@ the connection (`spec.appsPath` of the GitTarget), such as
 before Galleria writes the first one: moving them later would make the root
 delete what it no longer finds.
 
-One Application, `galleria-<target>`, deploys that folder and `operators/`.
+One Application, `galleria-<target>`, deploys the files of that folder and
+of `operators/`, not those of folders below them: these may have an
+Application of their own.
 A repository with its own app of apps for the target's folder keeps it:
 Galleria makes no second one, and says when that one does not read the
 folder, or would apply the values files as manifests.
