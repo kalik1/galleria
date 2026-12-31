@@ -21,6 +21,7 @@ import { useCan } from '../../api/permissions';
 import { sourcesOf } from '../../model/argo';
 import { compareVersions, isRange } from '../../model/chartRef';
 import { appFile, resourcesDir } from '../../model/git';
+import { writtenTo } from '../../model/inplace';
 import { Installed } from '../../model/installed';
 import { parseManifest } from '../../model/manifest';
 import { G, Obj } from '../../model/types';
@@ -491,9 +492,7 @@ export function SettingsTab({ i, suggested }: { i: Installed; suggested?: string
           {target && (
             <Box sx={{ fontSize: t.type.small, color: t.muted }}>
               {kept
-                ? `Written to ${[...new Set([kept.entry.file.path, kept.valuesPath])].join(
-                    ' and '
-                  )}, only where it changes.`
+                ? writtenTo(kept) && `Written to ${writtenTo(kept)}, only where it changes.`
                 : cur.data.why
                 ? null
                 : `Written to ${appFile(target, i.name)} and its values file.`}

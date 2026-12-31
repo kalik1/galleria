@@ -1,7 +1,7 @@
 import { parseAllDocuments } from 'yaml';
 import { isRange } from './chartRef';
 import { GitFile, GitTarget } from './git';
-import { changeKept, isGenerated, Kept, KeptChange, keptOf } from './inplace';
+import { changeKept, isGenerated, Kept, KeptChange, keptOf, writtenTo } from './inplace';
 import { Obj } from './types';
 import { withEnds } from './yamlText';
 
@@ -203,6 +203,19 @@ spec:
       expect(k.valuesReason).toBeNull();
     }
     expect(kept(one(app(INLINE).replace('1.2.3', 'v1.2.3'))).versionReason).toBeNull();
+    const at = 'clusters/home/web.yaml';
+    const k = (r: Partial<Kept>) =>
+      writtenTo({
+        entry: { file: { path: at } },
+        valuesPath: 'v.yaml',
+        versionReason: null,
+        valuesReason: null,
+        ...r,
+      } as Kept);
+    expect(k({})).toBe(`${at} and v.yaml`);
+    expect(k({ valuesPath: at })).toBe(at);
+    expect(k({ valuesReason: 'encrypted' })).toBe(at);
+    expect(k({ valuesReason: 'encrypted', versionReason: 'a range' })).toBeNull();
     // SOPS signs what it leaves readable too, such as the version.
     expect(read(one(`${app(INLINE)}sops:\n  mac: ENC[AES256_GCM,x]\n`))).toContain('SOPS');
     for (const sealed of [

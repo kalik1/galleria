@@ -91,6 +91,8 @@ export function leafPaths(o: any, base = ''): string[] {
 export function unknownOverrides(over: Values, defaults: Values, schema: any): string[] {
   return leafPaths(over).filter(p => {
     const path = p.split('.');
+    // What SOPS keeps in a file of its own accord is no setting.
+    if (path[0] === 'sops' && (over.sops as any)?.mac) return false;
     for (let i = 0; i < path.length; i++) {
       const parent = getAt(defaults, path.slice(0, i));
       if (!plain(parent) || !Object.keys(parent).length) return false;

@@ -1,4 +1,12 @@
-import { commentsOf, intoText, mergeValues, overridesOf, parseValues, secretsIn } from './values';
+import {
+  commentsOf,
+  intoText,
+  mergeValues,
+  overridesOf,
+  parseValues,
+  secretsIn,
+  unknownOverrides,
+} from './values';
 
 describe('values', () => {
   it('reads help from the comments Helm charts use', () => {
@@ -87,5 +95,14 @@ hosts:
     expect(intoText('# only this\n', { a: 1 })).toBe('# only this\na: 1\n');
     expect(intoText('a: 1\n', {})).toBe('');
     expect(intoText('a: [\n', { a: 1 })).toBe('a: 1\n');
+  });
+});
+
+describe('settings a version does not know', () => {
+  it('names them, and not what SOPS keeps beside them', () => {
+    const over = { note: 'x', old: { a: 1 }, sops: { mac: 'ENC[x]', version: '3.10.2' } };
+    expect(unknownOverrides(over, { note: '' }, undefined)).toEqual(['old.a']);
+    // A chart's own setting of that name is one.
+    expect(unknownOverrides({ sops: { on: true } }, { note: '' }, undefined)).toEqual(['sops.on']);
   });
 });

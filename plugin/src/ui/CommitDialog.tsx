@@ -89,7 +89,7 @@ export function refreshApplication(app: Obj, hard = false): Promise<unknown> {
   );
 }
 
-function CommitDialog({
+export function CommitDialog({
   o,
   onClose,
 }: {
@@ -273,7 +273,7 @@ function CommitDialog({
                 {gap.text}
               </Notice>
             )}
-            {moved && (
+            {moved && !problem && (
               <Notice tone="warn" title="Someone committed meanwhile">
                 This is the same change on the files as they are now: look at it again.
               </Notice>
@@ -298,13 +298,15 @@ function CommitDialog({
             {!tree && !error && <Loading label="Reading the repository" />}
             {tree && (
               <>
-                <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-                  {changes.length
-                    ? `${count(changes.length, 'file')} in ${o.target.spec.url}, branch ${branchOf(
-                        o.target
-                      )}.`
-                    : 'The repository already says exactly this: there is nothing to commit.'}
-                </Box>
+                {!problem && (
+                  <Box sx={{ fontSize: t.type.body, color: t.muted }}>
+                    {changes.length
+                      ? `${count(changes.length, 'file')} in ${
+                          o.target.spec.url
+                        }, branch ${branchOf(o.target)}.`
+                      : 'The repository already says exactly this: there is nothing to commit.'}
+                  </Box>
+                )}
                 {changes.map(c => (
                   <Box key={c.path}>
                     <Box sx={{ fontSize: t.type.small, mb: 0.5 }}>

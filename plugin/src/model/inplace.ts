@@ -41,6 +41,12 @@ export interface Kept {
   notes: string[];
 }
 
+/** The files a change can be written to; null when nothing can be changed. */
+export function writtenTo(k: Kept): string | null {
+  const files = [k.versionReason ? '' : k.entry.file.path, k.valuesReason ? '' : k.valuesPath];
+  return [...new Set(files.filter(Boolean))].join(' and ') || null;
+}
+
 export interface KeptChange {
   version?: string;
   values?: string;
