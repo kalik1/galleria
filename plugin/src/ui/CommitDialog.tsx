@@ -43,7 +43,12 @@ export interface CommitOptions {
   title: string;
   target: GitTarget;
   /** What to write, from the files as they are now. */
-  files: (tree: Tree) => { write: GitFile[]; remove?: string[] };
+  files: (tree: Tree) => {
+    write: GitFile[];
+    remove?: string[];
+    /** The file the root has to read, when it is one a person wrote. */
+    theirs?: string;
+  };
   message: string;
   /** Shown above the files. */
   consequences?: React.ReactNode[];
@@ -84,7 +89,7 @@ export function refreshApplication(app: Obj, hard = false): Promise<unknown> {
   );
 }
 
-function CommitDialog({
+export function CommitDialog({
   o,
   onClose,
 }: {
@@ -114,13 +119,13 @@ function CommitDialog({
   }, [name]);
   React.useEffect(read, [read]);
 
-  const { changes, problem } = React.useMemo(() => {
-    if (!tree) return { changes: [], problem: null };
+  const { changes, problem, theirs } = React.useMemo(() => {
+    if (!tree) return { changes: [], problem: null, theirs: undefined };
     try {
       const f = o.files(tree);
-      return { changes: changesFrom(tree, f.write, f.remove), problem: null };
+      return { changes: changesFrom(tree, f.write, f.remove), problem: null, theirs: f.theirs };
     } catch (e) {
-      return { changes: [], problem: (e as Error).message };
+      return { changes: [], problem: (e as Error).message, theirs: undefined };
     }
     // The options of an open dialog do not change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,7 +151,7 @@ function CommitDialog({
           tree.files,
           changes.some(c => c.content !== null && c.path.startsWith(operators))
             ? operatorFile(o.target, 'x')
-            : undefined
+            : theirs
         )
       : null;
 
@@ -268,7 +273,7 @@ function CommitDialog({
                 {gap.text}
               </Notice>
             )}
-            {moved && (
+            {moved && !problem && (
               <Notice tone="warn" title="Someone committed meanwhile">
                 This is the same change on the files as they are now: look at it again.
               </Notice>
@@ -293,13 +298,15 @@ function CommitDialog({
             {!tree && !error && <Loading label="Reading the repository" />}
             {tree && (
               <>
-                <Box sx={{ fontSize: t.type.body, color: t.muted }}>
-                  {changes.length
-                    ? `${count(changes.length, 'file')} in ${o.target.spec.url}, branch ${branchOf(
-                        o.target
-                      )}.`
-                    : 'The repository already says exactly this: there is nothing to commit.'}
-                </Box>
+                {!problem && (
+                  <Box sx={{ fontSize: t.type.body, color: t.muted }}>
+                    {changes.length
+                      ? `${count(changes.length, 'file')} in ${
+                          o.target.spec.url
+                        }, branch ${branchOf(o.target)}.`
+                      : 'The repository already says exactly this: there is nothing to commit.'}
+                  </Box>
+                )}
                 {changes.map(c => (
                   <Box key={c.path}>
                     <Box sx={{ fontSize: t.type.small, mb: 0.5 }}>

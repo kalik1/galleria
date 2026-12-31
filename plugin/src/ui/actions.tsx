@@ -10,13 +10,22 @@ import { feedNow } from '../api/feeds';
 import { getRelease, rollbackRelease, uninstallRelease, upgradeRelease } from '../api/hub';
 import { wrote } from '../api/refresh';
 import { runTask } from '../api/tasks';
-import { FINALIZER, inlineValues, SyncChoice, syncPatch, withChart } from '../model/argo';
+import {
+  FINALIZER,
+  inlineValues,
+  isAutomated,
+  SyncChoice,
+  syncPatch,
+  withChart,
+} from '../model/argo';
 import { ChartRef } from '../model/chartRef';
 import {
   admissionLabels,
   adoptRelease,
   appFile,
   applicationFiles,
+  deployedBy,
+  entriesOf,
   findRoot,
   GitFile,
   GitTarget,
@@ -27,6 +36,7 @@ import {
   restorable,
   valuesFile,
 } from '../model/git';
+import { changeKept, Kept, keptOf } from '../model/inplace';
 import { Installed, isLeftover } from '../model/installed';
 import { pendingPlan } from '../model/olm';
 import { ANN, G, Obj } from '../model/types';
@@ -83,10 +93,58 @@ export function targetOf(i: Installed, targets: GitTarget[]): GitTarget | undefi
   return targets.find(t => t.metadata.name === i.gitTarget);
 }
 
+/**
+ * The repository an application is changed in: the one Galleria wrote it
+ * to, or the one whose root deploys it from a file of its people.
+ */
+export function keeperOf(i: Installed, targets: GitTarget[]): GitTarget | undefined {
+  const own = targetOf(i, targets);
+  if (own || i.engine !== 'argo' || !i.obj) return own;
+  if (i.obj.metadata.ownerReferences?.some(r => r.kind === 'ApplicationSet')) return undefined;
+  const apps = feedNow('applications').items;
+  return targets.find(t => deployedBy(findRoot(t, apps), i.obj as Obj));
+}
+
+/** How a person's file has it, or why it cannot be changed there; null for a file Galleria wrote, or will. */
+function keptIn(i: Installed, target: GitTarget, files: GitFile[]): Kept | string | null {
+  const apps = feedNow('applications').items;
+  const root = findRoot(target, apps);
+  if (i.gitTarget === target.metadata.name) {
+    const e = entriesOf(target, files, root).find(
+      x => x.kind === 'application' && x.name === i.name
+    );
+    if (!e?.ownLayout) return null;
+  }
+  return keptOf(target, i.obj as Obj, files, root, apps);
+}
+
+export interface Settings {
+  text: string;
+  from: 'git' | 'application' | 'release' | 'elsewhere';
+  /** Changed in the file a person wrote. */
+  kept?: Kept;
+  /** Why nothing of it can be changed. */
+  why?: string;
+}
+
+/** The settings of an application as they are written, wherever that is. */
+export async function currentSettings(
+  i: Installed,
+  target?: GitTarget,
+  files?: GitFile[]
+): Promise<Settings> {
+  const kept = target && files && i.engine === 'argo' ? keptIn(i, target, files) : null;
+  if (typeof kept === 'string')
+    return { text: inlineValues(i.obj as Obj, dumpValues) ?? '', from: 'elsewhere', why: kept };
+  if (kept) return { text: kept.values, from: 'git', kept };
+  return currentValues(i, files, target);
+}
+
 /** Changes the chart version or the values, where they are written: Git, the Application, or Helm. */
 export async function changeApplication(
   i: Installed,
-  change: { version?: string; values: string },
+  /** `was`: the settings the change was made on. */
+  change: { version?: string; values: string; was?: Settings },
   targets: GitTarget[],
   argoNamespace: string
 ): Promise<boolean> {
@@ -134,15 +192,40 @@ export async function changeApplication(
     namespace: app.metadata.namespace ?? '',
     name: app.metadata.name,
   };
-  const target = targetOf(i, targets);
+  const target = keeperOf(i, targets);
   if (target) {
     const next = intoGit(withChart(app, { version: change.version }), target);
+    const root = findRoot(target, feedNow('applications').items);
+    const waits = root && !isAutomated(root) ? root.metadata.name : null;
     const r = await previewCommit({
       title,
       target,
-      files: () => ({ write: applicationFiles(target, next, change.values) }),
+      files: tree => {
+        const kept = keptIn(i, target, tree.files);
+        if (typeof kept === 'string') throw new Error(kept);
+        if (!kept) return { write: applicationFiles(target, next, change.values) };
+        const was = change.was?.kept;
+        const edited = change.values !== was?.values;
+        if (!was || (edited && kept.values !== was.values))
+          throw new Error(
+            `${kept.valuesPath} changed since its settings were read: close this and open them again.`
+          );
+        return {
+          write: changeKept(app, kept, tree.files, {
+            version: change.version !== i.version ? change.version : undefined,
+            values: edited ? change.values : undefined,
+          }),
+          theirs: kept.entry.file.path,
+        };
+      },
       message: title,
-      until,
+      consequences: [
+        ...(change.was?.kept?.notes ?? []),
+        ...(waits
+          ? [`The Argo CD application ${waits} does not sync by itself: sync it after the commit.`]
+          : []),
+      ],
+      until: waits ? undefined : until,
       argo: argoContext(argoNamespace),
       after: () =>
         patchApplication(app, {

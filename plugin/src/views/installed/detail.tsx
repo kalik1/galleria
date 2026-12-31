@@ -27,7 +27,7 @@ import { manifestChanges, parseManifest } from '../../model/manifest';
 import { packageOf } from '../../model/olm';
 import { Obj } from '../../model/types';
 import { appHref, gitHref, hrefFor, packageHref } from '../../shell/nav';
-import { forgetRecord, patchApplication, rollback, targetOf } from '../../ui/actions';
+import { forgetRecord, keeperOf, patchApplication, rollback, targetOf } from '../../ui/actions';
 import { AppIcon } from '../../ui/AppIcon';
 import { AppMenu } from '../../ui/AppMenu';
 import { previewChange } from '../../ui/ChangeDialog';
@@ -78,6 +78,7 @@ export function Detail({ i, all }: { i: Installed; all: Installed[] }) {
   const pms = useFeed('packages', i.engine !== 'olm');
   const u = updates.of(i);
   const target = targetOf(i, targets.items);
+  const keeper = keeperOf(i, targets.items);
   const olm = i.engine === 'olm';
   const chartish = i.engine === 'argo' || i.engine === 'helm';
   const tabs = [
@@ -212,6 +213,8 @@ export function Detail({ i, all }: { i: Installed; all: Installed[] }) {
         <Notice tone="idle">
           {i.gitTarget && target
             ? `It is deployed from ${target.metadata.name}: changes made here are committed there.`
+            : keeper
+            ? `It is deployed from a file of ${keeper.metadata.name}: its version and values are changed under Settings, and committed there.`
             : i.managedBy.why}
         </Notice>
       )}

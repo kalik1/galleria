@@ -78,9 +78,26 @@ folder, or would apply the values files as manifests.
 
 A target lists every Application and Subscription its root applies, in
 whatever file, by the rules of Argo CD's directory source (`recurse`,
-`include`, `exclude`), and compares it with the cluster. Those in files
-Galleria did not write are changed in Git, not here. What Helm, Kustomize
-or a plugin makes is listed from the cluster only.
+`include`, `exclude`), and compares it with the cluster. What Helm,
+Kustomize or a plugin makes is listed from the cluster only.
+
+In a file Galleria did not write, the version and the values of a chart are
+changed where they are: in `targetRevision`, and in `values`,
+`valuesObject` or the one values file of the repository it names. Nothing
+else of the file changes, not a comment nor a quote, and the commit is shown
+before it is made. The rest is changed in Git, and so is an application
+
+- without a chart, or made by an ApplicationSet, Helm, Kustomize or a plugin;
+- in a file that says a program writes it, or in more than one file;
+- with YAML anchors or tags on the way to what would change;
+- in a file SOPS encrypted: it signs the version too;
+- whose values are encrypted or filled in by a plugin, come from
+  several files, or are outside the target's folder (its version can still
+  be changed);
+- that follows a range of versions, or whose version is a placeholder (its
+  values can still be changed).
+
+See [ADR-0005](docs/adr/0005-changes-in-place.md).
 
 Git keeps what is installed and how, not its data: back volumes up with
 [Velero](https://velero.io) (Cellar). To make a cluster again, connect the

@@ -8,6 +8,7 @@ import {
   entriesOf,
   findRoot,
   GitTarget,
+  goesWith,
   intoGit,
   operatorFile,
   readsFile,
@@ -88,6 +89,57 @@ describe('Git layout', () => {
       include: '{apps/*.yaml,operators/*.yaml}',
       exclude: '{apps/*/*,operators/*/*}',
     });
+  });
+});
+
+describe('goesWith', () => {
+  const files = [
+    ...applicationFiles(t, intoGit(app, t), 'replicas: 2'),
+    { path: 'clusters/home/resources/shop/extra.yaml', content: 'kind: ConfigMap\n' },
+    {
+      path: 'clusters/home/operators/ns.yaml',
+      content: 'apiVersion: v1\nkind: Namespace\nmetadata: { name: tools }\n',
+    },
+  ];
+  const [file, values] = files.map(f => f.path);
+  const root = rootApplication(t, 'argocd');
+  const said = (path: string, live: any[], r: any = root) =>
+    goesWith(path, compare(t, entriesOf(t, files, r), live, [], r, files), r, t, files).join(' ');
+  const live = intoGit(app, t);
+  const bare = { ...live, metadata: { ...live.metadata, finalizers: [] } };
+
+  it('says that the objects of an application go with its file', () => {
+    expect(said(file, [live])).toMatch(
+      /deletes the application shop and everything.*not their data/
+    );
+    expect(said(file, [bare])).toMatch(/forgets the application shop.*keep running/);
+    expect(said(file, [bare])).not.toContain('Reverting');
+    expect(said(file, [])).toBe('');
+  });
+
+  it('does not say so where nothing prunes', () => {
+    const kept = { ...root, spec: { ...root.spec, syncPolicy: { automated: { prune: false } } } };
+    expect(said(file, [live], kept)).toBe(
+      'shop stays in the cluster as it is: nothing here deletes it with its file.'
+    );
+    expect(goesWith(file, compare(t, entriesOf(t, files), [], []), null, t, files)).toEqual([]);
+  });
+
+  it('knows the other files the cluster is made from', () => {
+    expect(said(values, [live])).toBe(
+      'shop reads its values from this file: without it Argo CD cannot deploy it.'
+    );
+    const ns = files[3];
+    expect(said(ns.path, [live])).toMatch(/deletes what this file lists.*namespace tools goes too/);
+    files[3] = {
+      ...ns,
+      content: ns.content.replace(
+        'name: tools',
+        "name: tools, annotations: { argocd.argoproj.io/sync-options: 'Prune=false' }"
+      ),
+    };
+    expect(said(ns.path, [live])).not.toContain('namespace tools');
+    expect(said('README.md', [live])).toBe('');
   });
 });
 
