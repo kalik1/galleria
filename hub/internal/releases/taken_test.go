@@ -64,8 +64,10 @@ type cluster struct {
 	// broken are the config maps whose reading fails, with the answer's code.
 	broken map[string]int
 	// hook adds one that runs before and after a delete.
-	hook   bool
-	writes []string
+	hook bool
+	// forgotten leaves the objects and no record of the release.
+	forgotten bool
+	writes    []string
 }
 
 func (c *cluster) record(t *testing.T) string {
@@ -115,6 +117,10 @@ func (c *cluster) start(t *testing.T) *Engine {
 			_, _ = w.Write([]byte(`{"kind":"APIGroupList","apiVersion":"v1","groups":[]}`))
 		case p == "/api/v1":
 			_, _ = w.Write([]byte(`{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"secrets","namespaced":true,"kind":"Secret","verbs":["get","list","delete","update"]},{"name":"configmaps","namespaced":true,"kind":"ConfigMap","verbs":["get","list","create","delete","patch"]}]}`))
+		case c.forgotten && p == secrets:
+			_, _ = w.Write([]byte(`{"kind":"SecretList","apiVersion":"v1","metadata":{},"items":[]}`))
+		case c.forgotten && strings.HasPrefix(p, secrets+"/"):
+			status(w, http.StatusNotFound, "NotFound")
 		case p == secrets:
 			fmt.Fprintf(w, `{"kind":"SecretList","apiVersion":"v1","metadata":{},"items":[%s]}`, c.record(t))
 		case strings.HasPrefix(p, secrets+"/"):
@@ -140,12 +146,16 @@ func (c *cluster) start(t *testing.T) *Engine {
 }
 
 const (
-	own       = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"}`
-	tracked   = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop","argocd.argoproj.io/tracking-id":"store:/ConfigMap:shop/web"}`
-	labelled  = `,"labels":{"argocd.argoproj.io/instance":"store"}`
-	charts    = `,"labels":{"app.kubernetes.io/instance":"shop"},"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"}`
-	another   = `,"annotations":{"meta.helm.sh/release-name":"shop2","meta.helm.sh/release-namespace":"shop"}`
-	elsewhere = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"other"}`
+	own      = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"}`
+	tracked  = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop","argocd.argoproj.io/tracking-id":"store:/ConfigMap:shop/web"}`
+	labelled = `,"labels":{"argocd.argoproj.io/instance":"store"}`
+	charts   = `,"labels":{"app.kubernetes.io/instance":"shop"},"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"}`
+	// What an Argo CD that tracks by app.kubernetes.io/instance leaves.
+	written    = `,"labels":{"app.kubernetes.io/instance":"shop"},"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"},"managedFields":[{"manager":"helm","operation":"Update","apiVersion":"v1"},{"manager":"argocd-controller","operation":"Update","apiVersion":"v1"}]`
+	writtenOld = `,"managedFields":[{"manager":"argocd-application-controller","operation":"Update","apiVersion":"v1"}]`
+	byHelm     = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"shop"},"managedFields":[{"manager":"helm","operation":"Update","apiVersion":"v1"},{"manager":"argocd-server","operation":"Update","apiVersion":"v1"}]`
+	another    = `,"annotations":{"meta.helm.sh/release-name":"shop2","meta.helm.sh/release-namespace":"shop"}`
+	elsewhere  = `,"annotations":{"meta.helm.sh/release-name":"shop","meta.helm.sh/release-namespace":"other"}`
 )
 
 var alice = &user.DefaultInfo{Name: "alice"}
@@ -164,6 +174,9 @@ func TestUninstallAsksWhoManagesTheObjects(t *testing.T) {
 		"the label charts set":         {live: map[string]string{"web": charts, "db": charts}},
 		"one tracked by Argo CD":       {live: map[string]string{"web": tracked, "db": own}, refused: "the Argo CD application store manages what it installed (configmaps/web)", conflict: true},
 		"Argo CD's own label":          {live: map[string]string{"web": own, "db": labelled}, refused: "the Argo CD application store", conflict: true},
+		"one Argo CD wrote":            {live: map[string]string{"web": written, "db": own}, refused: "because Argo CD manages what it installed (configmaps/web)", conflict: true},
+		"one an older Argo CD wrote":   {live: map[string]string{"web": own, "db": writtenOld}, refused: "because Argo CD manages", conflict: true},
+		"what others wrote":            {live: map[string]string{"web": byHelm, "db": own}},
 		"another release":              {live: map[string]string{"web": another, "db": own}, refused: "the Helm release shop/shop2", conflict: true},
 		"the name in other namespaces": {live: map[string]string{"web": elsewhere, "db": own}, refused: "the Helm release other/shop", conflict: true},
 		"one it may not read":          {live: map[string]string{"db": own}, broken: map[string]int{"web": http.StatusForbidden}, refused: "to see who manages it"},
@@ -236,5 +249,66 @@ func TestATakenReleaseIsNotChangedEither(t *testing.T) {
 				t.Errorf("%s: wrote %v", name, cl.writes)
 			}
 		}
+	}
+}
+
+// shop is a chart of the config maps named.
+func shop(names ...string) *chart.Chart {
+	ch := &chart.Chart{Metadata: &chart.Metadata{APIVersion: "v2", Name: "shop", Version: "2.0.0"}}
+	for _, n := range names {
+		ch.Templates = append(ch.Templates, &chart.File{Name: "templates/" + n + ".yaml", Data: []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: " + n + "\n")})
+	}
+	return ch
+}
+
+// After its record is forgotten, the objects still carry the release's
+// name: Helm would take them back and write over what Argo CD runs.
+func TestAnInstallTakesNothingBackFromItsManager(t *testing.T) {
+	for _, dry := range []bool{false, true} {
+		cl := &cluster{forgotten: true, live: map[string]string{"web": tracked}}
+		_, err := cl.start(t).Install(t.Context(), alice, shop("web", "db"), Change{Name: "shop", Namespace: "shop", DryRun: dry})
+		if !apierrors.IsConflict(err) || !strings.HasPrefix(err.Error(), "Managed elsewhere: shop was not installed, because the Argo CD application store manages what it would write (configmaps/web).") {
+			t.Errorf("dry run %v: err = %v", dry, err)
+		}
+		if len(cl.writes) != 0 {
+			t.Errorf("dry run %v: wrote %v", dry, cl.writes)
+		}
+	}
+}
+
+func TestAnUpgradeAddsNothingOfAnother(t *testing.T) {
+	cl := &cluster{manifest: "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\n", live: map[string]string{"web": own, "db": tracked}}
+	_, err := cl.start(t).Upgrade(t.Context(), alice, shop("web", "db"), Change{Name: "shop", Namespace: "shop"})
+	if !apierrors.IsConflict(err) || !strings.Contains(err.Error(), "(configmaps/db)") {
+		t.Errorf("err = %v, want a conflict about db", err)
+	}
+	if len(cl.writes) != 0 {
+		t.Errorf("wrote %v", cl.writes)
+	}
+}
+
+func TestWhatIsFreeGoesThroughUnchanged(t *testing.T) {
+	for name, text := range map[string]string{
+		"new and its own": manifestOf,
+		"not to be built": "apiVersion: v1\nkind: Widget\nmetadata:\n  name: w\n",
+	} {
+		cl := &cluster{live: map[string]string{"web": own}}
+		cfg, err := cl.start(t).action(alice, "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := newGuard(cfg, "shop", "shop", installed).Run(bytes.NewBufferString(text))
+		if err != nil || out.String() != text {
+			t.Errorf("%s: err = %v, text = %q", name, err, out)
+		}
+	}
+	// One that cannot be read is not free.
+	cl := &cluster{broken: map[string]int{"web": http.StatusForbidden}}
+	cfg, err := cl.start(t).action(alice, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newGuard(cfg, "shop", "shop", installed).Run(bytes.NewBufferString(manifestOf)); err == nil {
+		t.Error("an object that may not be read was taken for a free one")
 	}
 }

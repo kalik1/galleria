@@ -45,16 +45,29 @@ const world = (w: Partial<World>): World => ({
 const tracked = { 'argocd.argoproj.io/tracking-id': 'store:apps/Deployment:shop/web' };
 
 describe('Helm releases Argo CD took over', () => {
+  const taken = {
+    releases: [release('my-shop', 'shop')],
+    workloads: [workload('db', 'shop', 'my-shop'), workload('web', 'shop', 'my-shop', tracked)],
+  };
+
   it('one tracked workload is enough, whatever the Application is called', () => {
-    const [i] = installedApps(
-      world({
-        releases: [release('my-shop', 'shop')],
-        workloads: [workload('db', 'shop', 'my-shop'), workload('web', 'shop', 'my-shop', tracked)],
-      })
-    );
+    const store = {
+      kind: 'Application',
+      metadata: { name: 'store', namespace: 'argocd' },
+      spec: { source: { repoURL: 'https://git.example/r.git', path: 'x' } },
+    } as unknown as Obj;
+    const i = installedApps(world({ ...taken, applications: [store] })).find(
+      x => x.engine === 'helm'
+    )!;
     expect(isLeftover(i)).toBe(true);
     expect(i.managedBy?.name).toBe('store');
     expect(i.managedBy?.why).toContain('Change it in store.');
+  });
+
+  it('an Application that is not there: managed from elsewhere, or a mark left behind', () => {
+    const [i] = installedApps(world(taken));
+    expect(isLeftover(i)).toBe(true);
+    expect(i.managedBy?.why).toContain('not in this cluster');
   });
 
   it('a release Helm still manages is not one of them', () => {

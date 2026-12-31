@@ -117,14 +117,24 @@ Controls a role does not allow are disabled with the reason.
 - While the hub is down, the API server cannot finish deleting namespaces
   (it waits for every API group to answer):
   [ADR-0004](docs/adr/0004-releases-do-not-announce-delete.md).
-- The hub does not uninstall, upgrade or roll back a Helm release when Argo
-  CD or another release manages one of its objects by now, or when it cannot
-  read one: Helm would delete or overwrite what runs. Such a release can
-  only be forgotten, with its objects kept. Argo CD is recognised by its
-  annotation `argocd.argoproj.io/tracking-id` or its label
-  `argocd.argoproj.io/instance`. An Argo CD set to track by the label
-  `app.kubernetes.io/instance` alone is not: charts set that label
-  themselves, so it proves nothing.
+- The hub does not install, uninstall, upgrade or roll back a Helm release
+  when Argo CD or another release manages one of its objects by now, or when
+  it cannot read one: Helm would delete or overwrite what runs. Such a
+  release can only be forgotten, with its objects kept. Argo CD is known by
+  its annotation `argocd.argoproj.io/tracking-id`, its label
+  `argocd.argoproj.io/instance`, or the name its controller writes under
+  (`managedFields`). The label `app.kubernetes.io/instance` proves nothing:
+  charts set it themselves.
+
+  These marks stay when an Application is deleted with its objects kept, or
+  handed to Helm. When you are sure that no Argo CD manages the objects, from
+  this cluster or another, take the marks off each of them:
+
+  ```sh
+  kubectl -n <namespace> patch <kind>/<name> --type merge -p '{"metadata":{
+    "annotations":{"argocd.argoproj.io/tracking-id":null},
+    "labels":{"argocd.argoproj.io/instance":null},"managedFields":[{}]}}'
+  ```
 - Secret values are never shown, also in diffs: a changed one says so.
 
 ## Development

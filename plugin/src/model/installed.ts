@@ -248,7 +248,9 @@ export function installedApps(w: World): Installed[] {
         : taker
         ? {
             name: taker,
-            why: `The Argo CD application ${taker} manages what this release installed: only Helm's record is left. Change it in ${taker}.`,
+            why: w.applications.some(a => a.metadata.name === taker)
+              ? `The Argo CD application ${taker} manages what this release installed: only Helm's record is left. Change it in ${taker}.`
+              : `Its objects carry the mark of the Argo CD application ${taker}, which is not in this cluster or not yours to see. Another cluster's Argo CD may manage them, or the mark was left behind: Galleria's README says how to take it off, under Limits.`,
             kind: 'argo',
           }
         : undefined,
