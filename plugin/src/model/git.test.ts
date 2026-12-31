@@ -253,6 +253,11 @@ describe('a repository laid out before Galleria', () => {
       'deep (theirs)',
       'shop',
     ]);
+    const left = {
+      path: 'clusters/home/old.yaml',
+      content: `# +argocd:skip-file-rendering\n${text(plain('old', 'old'))}`,
+    };
+    expect(names(entriesOf(t, [...files, left], root))).toEqual(names(entriesOf(t, files, root)));
     // One that does not go deeper reads less; without a root there is only Galleria's folder.
     expect(names(entriesOf(t, files, rootOf()))).toEqual([
       'web (theirs)',

@@ -442,7 +442,13 @@ func (e *Engine) Rollback(u user.Info, namespace, name string, revision int) err
 	if err != nil {
 		return asStatus(err, name)
 	}
-	if err := newGuard(cfg, namespace, name, rolledBack).recorded(append(now, to.Manifest)...); err != nil {
+	if err := newGuard(cfg, namespace, name, rolledBack).recorded(now...); err != nil {
+		return err
+	}
+	// What only the older revision has may be somebody's by now.
+	g := newGuard(cfg, namespace, name, rolledBack)
+	g.adds = true
+	if err := g.recorded(to.Manifest); err != nil {
 		return err
 	}
 	rb := action.NewRollback(cfg)
@@ -495,7 +501,10 @@ type guard struct {
 	cfg             *action.Configuration
 	namespace, name string
 	// verb says what was not done.
-	verb          string
+	verb string
+	// adds: the objects are ones the release does not have yet, and its
+	// record is in order.
+	adds          bool
 	taken, owners map[string]bool
 	// refused is what Run answered: Helm wraps it in words of its own.
 	refused error
@@ -540,6 +549,7 @@ func (g *guard) Run(rendered *bytes.Buffer) (*bytes.Buffer, error) {
 		// Helm builds the same text next, before it writes, and says what is wrong with it.
 		return rendered, nil
 	}
+	g.adds = true
 	if g.refused = g.look(list); g.refused == nil {
 		g.refused = g.verdict()
 	}
@@ -574,8 +584,16 @@ func (g *guard) verdict() error {
 		what, more = what[:show], fmt.Sprintf(" and %d more", n)
 	}
 	did, instead := "installed", "Remove the Helm release with its objects kept: only its record goes."
-	if g.verb == installed {
-		did, instead = "would write", "Choose another name or namespace, or change it where it is managed."
+	if g.adds {
+		did = "would write"
+		switch g.verb {
+		case installed:
+			instead = "Choose another name or namespace, or change it where it is managed."
+		case rolledBack:
+			instead = "The release itself is in order: go back to a revision without it."
+		default:
+			instead = "The release itself is in order: give the object another name in the chart's values, or leave it out."
+		}
 	}
 	// Not NewConflict: its words tell of an object that changed meanwhile.
 	return &apierrors.StatusError{ErrStatus: metav1.Status{
